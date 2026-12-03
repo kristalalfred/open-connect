@@ -263,7 +263,7 @@ fn hop_rist_endpoints(hop: &DesiredHop) -> Vec<(String, u16)> {
     hop_sockets(hop)
         .filter_map(|spec| match spec {
             SocketSpec::Rist(RistSocket::Listen { port }) => Some((String::new(), *port)),
-            SocketSpec::Rist(RistSocket::Connect { host, port }) => Some((host.clone(), *port)),
+            SocketSpec::Rist(RistSocket::Connect { host, port, .. }) => Some((host.clone(), *port)),
             _ => None,
         })
         .collect()
@@ -365,7 +365,7 @@ pub fn resolved_addr(spec: &SocketSpec, listener_host: Option<&str>) -> Option<R
             (listener_host.unwrap_or("0.0.0.0").to_string(), *port)
         }
         SocketSpec::Srt(SrtSocket::Connect { host, port, .. })
-        | SocketSpec::Rist(RistSocket::Connect { host, port }) => (host.clone(), *port),
+        | SocketSpec::Rist(RistSocket::Connect { host, port, .. }) => (host.clone(), *port),
         SocketSpec::Rist(RistSocket::Listen { port }) => {
             (listener_host.unwrap_or("0.0.0.0").to_string(), *port)
         }
@@ -396,7 +396,7 @@ mod tests {
             merge_ingress: None,
             egresses: vec![DesiredEgress {
                 branch_id: "studio".to_string(),
-                socket: SocketSpec::srt_connect("10.0.0.2", 7002, 1000),
+                socket: SocketSpec::srt_connect("10.0.0.2", 7002, "internet", 1000),
             }],
             tracks: None,
         }
@@ -573,6 +573,7 @@ mod tests {
         sender.egresses[0].socket = SocketSpec::Rist(RistSocket::Connect {
             host: "10.0.0.2".to_string(),
             port: 7100,
+            network: "internet".to_string(),
         });
         let desired = vec![sender];
         assert!(diff_hops(&desired, &[rist_sender("10.0.0.2", 7100)]).is_empty());

@@ -1,4 +1,4 @@
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -11,13 +11,13 @@ use connect_core::{
 };
 use hkdf::Hkdf;
 use sha2::Sha256;
-use socket2::{Domain, Protocol, Socket, Type};
 use tokio::net::UdpSocket;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::clock::Clock;
 use crate::fec::{Decoder, Encoder, Parity};
+use crate::interface::Bind;
 use crate::transport::Input;
 
 const VERSION: u8 = 0x80;
@@ -278,17 +278,17 @@ impl Shared {
     }
 }
 
-fn bind(ip: IpAddr, port: u16) -> anyhow::Result<UdpSocket> {
-    let address = SocketAddr::new(ip, port);
-    let socket = Socket::new(
-        Domain::for_address(address),
-        Type::DGRAM,
-        Some(Protocol::UDP),
-    )?;
+fn open_socket(
+    bind: &Bind,
+    spec: &RtpSocket,
+    target: Option<SocketAddr>,
+) -> anyhow::Result<UdpSocket> {
+    let socket = match target {
+        Some(target) => bind.dialing(target)?,
+        None => bind.listening(spec.port())?,
+    };
     socket.set_recv_buffer_size(SOCKET_BUFFER)?;
     socket.set_send_buffer_size(SOCKET_BUFFER)?;
-    socket.set_nonblocking(true)?;
-    socket.bind(&address.into())?;
     Ok(UdpSocket::from_std(socket.into())?)
 }
 
@@ -319,7 +319,7 @@ impl RtpLink {
         path: usize,
         sender: mpsc::Sender<Input>,
         clock: Clock,
-        bind_ip: IpAddr,
+        bind: Bind,
     ) -> Self {
         let maximum = if spec.params().payload == connect_core::PayloadKind::ConnectTimedV1 {
             crate::record::MAX_MESSAGE
@@ -328,7 +328,7 @@ impl RtpLink {
         };
         Self::start(
             spec,
-            bind_ip,
+            bind,
             Some(Receiving {
                 path,
                 sender,
@@ -339,11 +339,11 @@ impl RtpLink {
     }
 
     #[must_use]
-    pub fn output(spec: RtpSocket, bind_ip: IpAddr) -> Self {
-        Self::start(spec, bind_ip, None)
+    pub fn output(spec: RtpSocket, bind: Bind) -> Self {
+        Self::start(spec, bind, None)
     }
 
-    fn start(spec: RtpSocket, bind_ip: IpAddr, receiving: Option<Receiving>) -> Self {
+    fn start(spec: RtpSocket, bind: Bind, receiving: Option<Receiving>) -> Self {
         let params = spec.params();
         let invalid = params.fec.validate().is_err()
             || params.passphrase.as_ref().is_some_and(|phrase| {
@@ -376,7 +376,7 @@ impl RtpLink {
         let task = if invalid {
             tokio::spawn(async {})
         } else {
-            tokio::spawn(run(spec.clone(), bind_ip, shared.clone(), receiving))
+            tokio::spawn(run(spec.clone(), bind, shared.clone(), receiving))
         };
         Self {
             spec,
@@ -478,12 +478,8 @@ async fn resolve(spec: &RtpSocket) -> Option<SocketAddr> {
     }
 }
 
-async fn run(spec: RtpSocket, bind_ip: IpAddr, shared: Arc<Shared>, receiving: Option<Receiving>) {
+async fn run(spec: RtpSocket, bind: Bind, shared: Arc<Shared>, receiving: Option<Receiving>) {
     let socket = loop {
-        let port = match &spec {
-            RtpSocket::Listen { port, .. } => *port,
-            RtpSocket::Connect { .. } => 0,
-        };
         let target = match &spec {
             RtpSocket::Listen { .. } => None,
             RtpSocket::Connect { .. } => match resolve(&spec).await {
@@ -494,13 +490,7 @@ async fn run(spec: RtpSocket, bind_ip: IpAddr, shared: Arc<Shared>, receiving: O
                 }
             },
         };
-        let local = match target {
-            Some(SocketAddr::V6(_)) if bind_ip.is_unspecified() => {
-                IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
-            }
-            _ => bind_ip,
-        };
-        match bind(local, port) {
+        match open_socket(&bind, &spec, target) {
             Ok(socket) => {
                 let socket = Arc::new(socket);
                 let mut state = shared.state.lock().unwrap();
@@ -510,7 +500,7 @@ async fn run(spec: RtpSocket, bind_ip: IpAddr, shared: Arc<Shared>, receiving: O
                 break socket;
             }
             Err(error) => {
-                tracing::debug!(port, error = %error, "RTP link bind failed");
+                tracing::debug!(port = spec.port(), error = %error, "RTP link bind failed");
                 tokio::time::sleep(RETRY).await;
             }
         }
@@ -727,7 +717,7 @@ mod tests {
     #[tokio::test]
     async fn a_caller_sends_to_a_listener_over_an_encrypted_link() {
         let port = free_port();
-        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let ip = Bind::ip("127.0.0.1".parse().unwrap());
         let (sender, receiver) = mpsc::channel(64);
         let _input = RtpLink::input(
             RtpSocket::Listen {
@@ -737,12 +727,13 @@ mod tests {
             0,
             sender,
             clock(),
-            ip,
+            ip.clone(),
         );
         let output = RtpLink::output(
             RtpSocket::Connect {
                 host: "127.0.0.1".into(),
                 port,
+                network: "loopback".into(),
                 params: params(),
             },
             ip,
@@ -752,21 +743,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_caller_bound_to_the_loopback_interface_reaches_its_listener() {
+        let port = free_port();
+        let (sender, receiver) = mpsc::channel(64);
+        let _input = RtpLink::input(
+            RtpSocket::Listen {
+                port,
+                params: params(),
+            },
+            0,
+            sender,
+            clock(),
+            Bind::ip("127.0.0.1".parse().unwrap()),
+        );
+        let output = RtpLink::output(
+            RtpSocket::Connect {
+                host: "127.0.0.1".into(),
+                port,
+                network: "loopback".into(),
+                params: params(),
+            },
+            Bind {
+                ip: "127.0.0.1".parse().unwrap(),
+                interface: Some(crate::interface::LOOPBACK.into()),
+            },
+        );
+        let got = carry(output, receiver).await;
+        assert_eq!(got, (0..20).map(|n| vec![n; 100]).collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
     async fn a_listener_sends_to_a_caller_once_the_callers_keepalive_arrives() {
         let port = free_port();
-        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let ip = Bind::ip("127.0.0.1".parse().unwrap());
         let output = RtpLink::output(
             RtpSocket::Listen {
                 port,
                 params: params(),
             },
-            ip,
+            ip.clone(),
         );
         let (sender, receiver) = mpsc::channel(64);
         let _input = RtpLink::input(
             RtpSocket::Connect {
                 host: "127.0.0.1".into(),
                 port,
+                network: "loopback".into(),
                 params: params(),
             },
             0,
@@ -791,9 +813,10 @@ mod tests {
             RtpSocket::Connect {
                 host: "127.0.0.1".into(),
                 port: peer.local_addr().unwrap().port(),
+                network: "loopback".into(),
                 params: params(),
             },
-            "127.0.0.1".parse().unwrap(),
+            Bind::ip("127.0.0.1".parse().unwrap()),
         );
         let mut warm = Encoder::new(params().fec);
         warm.push(0, b"record", Instant::now());

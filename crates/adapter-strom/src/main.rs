@@ -1399,7 +1399,7 @@ mod tests {
             merge_ingress: None,
             egresses: vec![DesiredEgress {
                 branch_id: "studio".to_string(),
-                socket: SocketSpec::srt_connect("10.0.0.2", port + 1, 1000),
+                socket: SocketSpec::srt_connect("10.0.0.2", port + 1, "internet", 1000),
             }],
             tracks: None,
         }
@@ -1410,7 +1410,7 @@ mod tests {
         let mut desired = hop("connect-fanout-sender", 7001);
         desired.egresses.push(DesiredEgress {
             branch_id: "preview".to_string(),
-            socket: SocketSpec::srt_connect("10.0.0.3", 7003, 1000),
+            socket: SocketSpec::srt_connect("10.0.0.3", 7003, "internet", 1000),
         });
         let flows = vec![flow("connect-fanout-sender", "id-fanout")];
         let fake = RecordingFlowApi::default().with_stats(json!({
@@ -1590,7 +1590,7 @@ mod tests {
             }}
         });
         let mut caller = hop("connect-feed-receiver-studio", 7002);
-        caller.ingress = SocketSpec::srt_connect("10.0.0.1", 7002, 1000);
+        caller.ingress = SocketSpec::srt_connect("10.0.0.1", 7002, "internet", 1000);
         let listener = hop("connect-feed-sender", 7000);
         let flows = vec![
             flow("connect-feed-receiver-studio", "id-caller"),
@@ -1625,7 +1625,7 @@ mod tests {
             }}
         });
         let mut caller = hop("connect-feed-receiver-studio", 7002);
-        caller.ingress = SocketSpec::srt_connect("10.0.0.1", 7002, 1000);
+        caller.ingress = SocketSpec::srt_connect("10.0.0.1", 7002, "internet", 1000);
         let flows = vec![flow("connect-feed-receiver-studio", "id-caller")];
         let fake = RecordingFlowApi::default().with_stats(idle);
         let mut tracker = StallTracker::default();

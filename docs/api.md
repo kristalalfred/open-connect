@@ -308,7 +308,7 @@ registration declares.
 `connect_core::PROTOCOL_VERSION`:
 
 ```json
-{ "protocol_version": 17, "node": { "id": "strom-node-1", "...": "..." } }
+{ "protocol_version": 18, "node": { "id": "strom-node-1", "...": "..." } }
 ```
 
 The controller accepts only the version it speaks. Any other value, including an
@@ -365,11 +365,15 @@ nothing once it has registered again.
   "role": "sender",
   "ingress": { "transport": "srt", "role": "listen", "port": 20000 },
   "egresses": [
-    { "branch_id": "studio", "transport": "srt", "role": "connect", "host": "172.27.0.10", "port": 20000 },
-    { "branch_id": "preview", "transport": "srt", "role": "connect", "host": "203.0.113.7", "port": 20001 }
+    { "branch_id": "studio", "transport": "srt", "role": "connect", "host": "172.27.0.10", "port": 20000, "network": "studio-lan" },
+    { "branch_id": "preview", "transport": "srt", "role": "connect", "host": "203.0.113.7", "port": 20001, "network": "internet" }
   ]
 }
 ```
+
+Every calling SRT, RIST and RTP socket carries the `network` its link was
+planned over: the network of the listener it dials, or the `network` of a
+`remote` destination. No other socket carries one.
 
 A socket on one of the node's [inputs or outputs](nodes.md#inputs-and-outputs)
 carries its `id` and no role or address:

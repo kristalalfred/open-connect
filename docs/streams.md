@@ -96,10 +96,13 @@ destination tries a second path without asking for it.
 
 The controller places every destination's first path as it would with
 `paths: 1`, then each second path. The second path passes through no relay the first one uses. At the sender and
-the receiver it uses no attachment the first one may carry its link on. A
-dialing socket names no local address, so where an end dials, every dialing
-attachment on that network counts as used, and two paths that both dial out of
-one node leave over different networks.
+the receiver it uses no attachment the first one may carry its link on. Where
+an end dials, every dialing attachment on that network counts as used, and two
+paths that both dial out of one node dial over different networks. A dialing
+socket carries that network, and a native node whose attachment names an
+[interface](nodes.md#dialing-interfaces) sends it out of that interface. Without
+one, the operating system's routing picks the interface, and both paths can
+leave through the same uplink.
 
 A second path is placed only when the receiver has a hop profile with
 `merge: true` (see [Nodes](nodes.md#hop-profiles)). The native node advertises a timed merger for destinations with an explicit

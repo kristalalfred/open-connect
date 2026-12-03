@@ -196,6 +196,37 @@ Network ids starting with `site-` are reserved for [sites](#sites). A
 registration that declares one gets `400` with code `reserved`, and the shipped
 adapters and the native node refuse to start on a config that declares one.
 
+### Dialing interfaces
+
+The controller writes the network a link was planned over into the calling
+socket, as `network`. A native node can bind the sockets that dial a network to
+one local interface, so that a node with two uplinks sends each path out of
+its own:
+
+```yaml
+node:
+  topology:
+    attachments:
+      - { id: wifi, network: uplink-a, dial: true }
+      - { id: tether, network: uplink-b, dial: true }
+media:
+  interfaces:
+    wifi: en0
+    tether: en7
+```
+
+`media.interfaces` maps an attachment id to an interface name. The node binds
+with `IP_BOUND_IF` on macOS and `SO_BINDTODEVICE` on Linux, and leaves the
+local address to the interface. It refuses to start when an entry names an
+attachment that is not declared or does not dial, an interface the host does
+not have, or an attachment that shares its network with another dialing
+attachment. When the interface disappears while the node runs, a socket that
+has to bind again stays unbound, and its hop reports `pending`, until the
+interface returns. It never falls back to another route. A socket on a network with no
+entry is bound as before. The Strom adapter cannot bind interfaces and ignores
+`network`. Interface binding is covered by unit tests over the loopback
+interface, not by the bench.
+
 ### Sites
 
 A node can declare one site in place of a network it would have to name:

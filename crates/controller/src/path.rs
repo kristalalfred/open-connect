@@ -63,16 +63,10 @@ pub enum PlacementError {
     MissingHop { stream: String, hop: String },
     #[error("hop {hop} has no socket for consumers to dial")]
     NoConsumerSocket { hop: String },
-    #[error(
-        "hop {hop} carries the {} socket where an SRT listener is needed",
-        socket_end_description(.socket)
-    )]
-    NotAnSrtListener { hop: String, socket: SocketSpec },
-    #[error(
-        "hop {hop} carries the {} socket where a WHIP or WHEP listener is needed",
-        socket_end_description(.socket)
-    )]
-    NotASignallingListener { hop: String, socket: SocketSpec },
+    #[error("hop {hop} carries the {socket} socket where an SRT listener is needed")]
+    NotAnSrtListener { hop: String, socket: String },
+    #[error("hop {hop} carries the {socket} socket where a WHIP or WHEP listener is needed")]
+    NotASignallingListener { hop: String, socket: String },
     #[error("stream source must be a node, not a remote endpoint")]
     RemoteSource,
     #[error("endpoint must set exactly one of node or remote")]
@@ -1092,6 +1086,7 @@ fn derive_on(
                 let socket = SocketSpec::Srt(SrtSocket::Connect {
                     host: remote.host.clone(),
                     port: remote.port,
+                    network: remote.network.clone(),
                     params: srt_params(latency.latency, dest.passphrase.cloned()),
                 });
                 push_egress(&mut sender_egresses, &mut hops, &branch_id, socket);
@@ -2568,6 +2563,7 @@ fn plan_link(
                 SocketSpec::Rtp(RtpSocket::Connect {
                     host: listener.host.clone(),
                     port,
+                    network: choice.attachment.network.clone(),
                     params,
                 }),
             )
@@ -2598,6 +2594,7 @@ fn plan_link(
                 SocketSpec::Srt(SrtSocket::Connect {
                     host: listener.host.clone(),
                     port,
+                    network: choice.attachment.network.clone(),
                     params,
                 }),
             )
@@ -2656,6 +2653,7 @@ fn rist_sockets(
         SocketSpec::Rist(RistSocket::Connect {
             host: listener.host.clone(),
             port,
+            network: attachment.network.clone(),
         }),
     ))
 }
@@ -3074,7 +3072,7 @@ fn signalling_addr(
         }
         other => Err(PlacementError::NotASignallingListener {
             hop: hop_id.to_string(),
-            socket: other.clone(),
+            socket: socket_end_description(other),
         }),
     }
 }
@@ -3118,7 +3116,7 @@ fn listener_port(spec: &SocketSpec, hop_id: &str) -> Result<u16, PlacementError>
         SocketSpec::Srt(SrtSocket::Listen { port, .. }) => Ok(*port),
         other => Err(PlacementError::NotAnSrtListener {
             hop: hop_id.to_string(),
-            socket: other.clone(),
+            socket: socket_end_description(other),
         }),
     }
 }
@@ -4524,6 +4522,7 @@ mod tests {
         assert_eq!(srt(&sender.egresses[0]).role(), SocketRole::Connect);
         assert_eq!(host(&sender.egresses[0]), Some("198.51.100.5"));
         assert_eq!(srt(&sender.egresses[0]).port(), 9000);
+        assert_eq!(sender.egresses[0].dial_network(), Some(SHARED));
 
         let endpoints = stream_endpoints(&stream, &path, &nodes()).expect("endpoints");
         assert_eq!(endpoints.destinations.len(), 1);
@@ -6180,7 +6179,7 @@ mod tests {
             error,
             PlacementError::NotAnSrtListener {
                 hop: "connect-contribution-receiver-studio".to_string(),
-                socket: SocketSpec::output("player"),
+                socket: "output player".to_string(),
             }
         );
         assert_eq!(
@@ -6188,7 +6187,8 @@ mod tests {
             "hop connect-contribution-receiver-studio carries the output player socket where an SRT listener is needed"
         );
 
-        path.hops[1].egresses[0].socket = SocketSpec::srt_connect("198.51.100.5", 9000, 200);
+        path.hops[1].egresses[0].socket =
+            SocketSpec::srt_connect("198.51.100.5", 9000, "internet", 200);
         let error = stream_endpoints(&stream, &path, &nodes()).unwrap_err();
         assert_eq!(
             error.to_string(),

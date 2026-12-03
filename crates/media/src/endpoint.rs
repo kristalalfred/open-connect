@@ -27,19 +27,19 @@ impl Endpoint {
         settings: &Settings,
     ) -> Self {
         match spec {
-            SocketSpec::Srt(spec) => Self::Srt(SocketTask::input(
-                spec.clone(),
+            SocketSpec::Srt(socket) => Self::Srt(SocketTask::input(
+                socket.clone(),
                 path,
                 sender,
                 settings.clock.clone(),
-                settings.bind_ip,
+                settings.bind(spec),
             )),
-            SocketSpec::Rtp(spec) => Self::Link(RtpLink::input(
-                spec.clone(),
+            SocketSpec::Rtp(socket) => Self::Link(RtpLink::input(
+                socket.clone(),
                 path,
                 sender,
                 settings.clock.clone(),
-                settings.bind_ip,
+                settings.bind(spec),
             )),
             SocketSpec::Local(LocalSocket {
                 end: LocalEnd::Input,
@@ -52,8 +52,12 @@ impl Endpoint {
     #[must_use]
     pub fn output(spec: &SocketSpec, settings: &Settings) -> Self {
         match spec {
-            SocketSpec::Srt(spec) => Self::Srt(SocketTask::output(spec.clone(), settings.bind_ip)),
-            SocketSpec::Rtp(spec) => Self::Link(RtpLink::output(spec.clone(), settings.bind_ip)),
+            SocketSpec::Srt(socket) => {
+                Self::Srt(SocketTask::output(socket.clone(), settings.bind(spec)))
+            }
+            SocketSpec::Rtp(socket) => {
+                Self::Link(RtpLink::output(socket.clone(), settings.bind(spec)))
+            }
             SocketSpec::Local(LocalSocket {
                 end: LocalEnd::Output,
                 id,

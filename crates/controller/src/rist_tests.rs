@@ -183,10 +183,16 @@ fn a_link_only_rist_can_carry_goes_over_rist() {
 
     let sender = &hops[0];
     assert_eq!(sender.profile_id, "srt-to-rist");
-    let SocketSpec::Rist(RistSocket::Connect { host, port }) = &sender.egresses[0].socket else {
+    let SocketSpec::Rist(RistSocket::Connect {
+        host,
+        port,
+        network,
+    }) = &sender.egresses[0].socket
+    else {
         panic!("the sender pushes RIST: {:?}", sender.egresses[0].socket);
     };
     assert_eq!(host, "192.0.2.2");
+    assert_eq!(network, "internet");
 
     let receiver = &hops[1];
     assert_eq!(receiver.profile_id, "rist-to-srt");

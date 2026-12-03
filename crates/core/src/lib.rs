@@ -61,7 +61,7 @@ pub const ROUTE_STREAM_SET: &str = "/stream-sets/{owner}";
 pub const ROUTE_STREAM_SETS: &str = "/stream-sets";
 pub const ROUTE_STREAMS: &str = "/streams";
 
-pub const PROTOCOL_VERSION: u32 = 17;
+pub const PROTOCOL_VERSION: u32 = 18;
 
 #[must_use]
 pub fn protocol_compatible(version: u32) -> bool {
@@ -159,6 +159,7 @@ mod contract_tests {
             SocketSpec::Rist(RistSocket::Connect {
                 host: "10.0.0.2".to_string(),
                 port: 7100,
+                network: "internet".to_string(),
             }),
         ] {
             let value = serde_json::to_value(&socket).unwrap();
@@ -172,6 +173,55 @@ mod contract_tests {
             "params": { "passphrase": "0123456789" }
         }));
         assert!(keyed.is_err(), "a rist socket carries no params");
+    }
+
+    #[test]
+    fn every_calling_link_socket_names_the_network_it_dials_over() {
+        for transport in ["srt", "rist", "rtp"] {
+            let mut calling = serde_json::json!({
+                "transport": transport,
+                "role": "connect",
+                "host": "10.0.0.2",
+                "port": 7100,
+                "network": "uplink-b",
+            });
+            if transport == "rtp" {
+                calling["fec"] = serde_json::to_value(FecParams::default()).unwrap();
+            }
+            let socket = serde_json::from_value::<SocketSpec>(calling.clone()).unwrap();
+            assert_eq!(socket.dial_network(), Some("uplink-b"));
+            assert_eq!(
+                serde_json::to_value(&socket).unwrap()["network"],
+                "uplink-b"
+            );
+
+            let mut unnamed = calling.clone();
+            unnamed.as_object_mut().unwrap().remove("network");
+            let error = serde_json::from_value::<SocketSpec>(unnamed)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("needs a network"), "{transport}: {error}");
+
+            let mut invalid = calling.clone();
+            invalid["network"] = "Uplink B".into();
+            assert!(serde_json::from_value::<SocketSpec>(invalid).is_err());
+
+            let mut listening = calling;
+            listening["role"] = "listen".into();
+            listening.as_object_mut().unwrap().remove("host");
+            let error = serde_json::from_value::<SocketSpec>(listening)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("carries a network"), "{transport}: {error}");
+        }
+        let whip = serde_json::from_value::<SocketSpec>(serde_json::json!({
+            "transport": "whip",
+            "role": "connect",
+            "url": "https://media.example/whip/feed",
+            "endpoint_id": "feed",
+            "network": "internet",
+        }));
+        assert!(whip.is_err(), "a whip socket carries no network");
     }
 
     #[test]
@@ -813,10 +863,16 @@ impl SocketSpec {
     }
 
     #[must_use]
-    pub fn srt_connect(host: impl Into<String>, port: u16, latency: u32) -> Self {
+    pub fn srt_connect(
+        host: impl Into<String>,
+        port: u16,
+        network: impl Into<String>,
+        latency: u32,
+    ) -> Self {
         Self::Srt(SrtSocket::Connect {
             host: host.into(),
             port,
+            network: network.into(),
             params: SrtParams {
                 latency: Some(latency),
                 ..SrtParams::default()
@@ -852,6 +908,16 @@ impl SocketSpec {
 }
 
 impl SocketSpec {
+    #[must_use]
+    pub fn dial_network(&self) -> Option<&str> {
+        match self {
+            Self::Srt(SrtSocket::Connect { network, .. })
+            | Self::Rist(RistSocket::Connect { network, .. })
+            | Self::Rtp(RtpSocket::Connect { network, .. }) => Some(network),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn kind(&self) -> SocketKind {
         match self {
@@ -905,6 +971,7 @@ pub enum SrtSocket {
     Connect {
         host: String,
         port: u16,
+        network: String,
         params: SrtParams,
     },
 }
@@ -941,8 +1008,14 @@ impl SrtSocket {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RistSocket {
-    Listen { port: u16 },
-    Connect { host: String, port: u16 },
+    Listen {
+        port: u16,
+    },
+    Connect {
+        host: String,
+        port: u16,
+        network: String,
+    },
 }
 
 impl RistSocket {
@@ -971,6 +1044,7 @@ pub enum RtpSocket {
     Connect {
         host: String,
         port: u16,
+        network: String,
         params: RtpParams,
     },
 }
@@ -1101,6 +1175,12 @@ struct SocketRepr {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     port: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        length(min = 1, max = 63),
+        regex(pattern = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    )]
+    network: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     endpoint_id: Option<String>,
@@ -1153,6 +1233,7 @@ impl From<&SocketSpec> for SocketRepr {
             id: None,
             host: None,
             port: None,
+            network: None,
             url: None,
             endpoint_id: None,
             params: None,
@@ -1168,9 +1249,15 @@ impl From<&SocketSpec> for SocketRepr {
                 params: Some(params.clone()),
                 ..bare(SocketTransport::Srt, Some(SocketRole::Listen))
             },
-            SocketSpec::Srt(SrtSocket::Connect { host, port, params }) => Self {
+            SocketSpec::Srt(SrtSocket::Connect {
+                host,
+                port,
+                network,
+                params,
+            }) => Self {
                 host: Some(host.clone()),
                 port: Some(*port),
+                network: Some(network.clone()),
                 params: Some(params.clone()),
                 ..bare(SocketTransport::Srt, Some(SocketRole::Connect))
             },
@@ -1188,19 +1275,29 @@ impl From<&SocketSpec> for SocketRepr {
                 port: Some(*port),
                 ..bare(SocketTransport::Rist, Some(SocketRole::Listen))
             },
-            SocketSpec::Rist(RistSocket::Connect { host, port }) => Self {
+            SocketSpec::Rist(RistSocket::Connect {
+                host,
+                port,
+                network,
+            }) => Self {
                 host: Some(host.clone()),
                 port: Some(*port),
+                network: Some(network.clone()),
                 ..bare(SocketTransport::Rist, Some(SocketRole::Connect))
             },
             SocketSpec::Rtp(socket) => {
                 let params = socket.params();
-                let (role, host) = match socket {
-                    RtpSocket::Listen { .. } => (SocketRole::Listen, None),
-                    RtpSocket::Connect { host, .. } => (SocketRole::Connect, Some(host.clone())),
+                let (role, host, network) = match socket {
+                    RtpSocket::Listen { .. } => (SocketRole::Listen, None, None),
+                    RtpSocket::Connect { host, network, .. } => (
+                        SocketRole::Connect,
+                        Some(host.clone()),
+                        Some(network.clone()),
+                    ),
                 };
                 Self {
                     host,
+                    network,
                     port: Some(socket.port()),
                     params: Some(SrtParams {
                         payload: params.payload,
@@ -1242,6 +1339,7 @@ impl TryFrom<SocketRepr> for SocketSpec {
             id,
             host,
             port,
+            network,
             url,
             endpoint_id,
             params,
@@ -1260,6 +1358,16 @@ impl TryFrom<SocketRepr> for SocketSpec {
 
         if !matches!(transport, SocketTransport::Rtp) && fec.is_some() {
             return Err("only an rtp socket carries fec".to_string());
+        }
+        let dialing = matches!(
+            transport,
+            SocketTransport::Srt | SocketTransport::Rist | SocketTransport::Rtp
+        ) && role == Some(SocketRole::Connect);
+        if !dialing && network.is_some() {
+            return Err("only a calling srt, rist or rtp socket carries a network".to_string());
+        }
+        if let Some(network) = &network {
+            validate_resource_id(network).map_err(|error| format!("network {error}"))?;
         }
         match transport {
             SocketTransport::Rtp => {
@@ -1301,7 +1409,14 @@ impl TryFrom<SocketRepr> for SocketSpec {
                     SocketRole::Connect => {
                         let host =
                             host.ok_or_else(|| "a calling rtp socket needs a host".to_string())?;
-                        Ok(Self::Rtp(RtpSocket::Connect { host, port, params }))
+                        let network = network
+                            .ok_or_else(|| "a calling rtp socket needs a network".to_string())?;
+                        Ok(Self::Rtp(RtpSocket::Connect {
+                            host,
+                            port,
+                            network,
+                            params,
+                        }))
                     }
                 }
             }
@@ -1325,7 +1440,14 @@ impl TryFrom<SocketRepr> for SocketSpec {
                     SocketRole::Connect => {
                         let host =
                             host.ok_or_else(|| "a calling srt socket needs a host".to_string())?;
-                        Ok(Self::Srt(SrtSocket::Connect { host, port, params }))
+                        let network = network
+                            .ok_or_else(|| "a calling srt socket needs a network".to_string())?;
+                        Ok(Self::Srt(SrtSocket::Connect {
+                            host,
+                            port,
+                            network,
+                            params,
+                        }))
                     }
                 }
             }
@@ -1379,7 +1501,13 @@ impl TryFrom<SocketRepr> for SocketSpec {
                     SocketRole::Connect => {
                         let host =
                             host.ok_or_else(|| "a sending rist socket needs a host".to_string())?;
-                        Ok(Self::Rist(RistSocket::Connect { host, port }))
+                        let network = network
+                            .ok_or_else(|| "a sending rist socket needs a network".to_string())?;
+                        Ok(Self::Rist(RistSocket::Connect {
+                            host,
+                            port,
+                            network,
+                        }))
                     }
                 }
             }
@@ -2815,7 +2943,7 @@ mod tests {
             merge_ingress: None,
             egresses: vec![DesiredEgress {
                 branch_id: "studio".to_string(),
-                socket: SocketSpec::srt_connect("172.31.0.10", 7002, 1000),
+                socket: SocketSpec::srt_connect("172.31.0.10", 7002, "internet", 1000),
             }],
             tracks: None,
         }
@@ -2845,7 +2973,7 @@ mod tests {
         let mut hop = sample_hop();
         hop.egresses.push(DesiredEgress {
             branch_id: "preview".to_string(),
-            socket: SocketSpec::srt_connect("172.31.0.10", 7003, 1000),
+            socket: SocketSpec::srt_connect("172.31.0.10", 7003, "internet", 1000),
         });
         assert_eq!(hop.egresses.len(), 2);
 
@@ -3110,7 +3238,7 @@ mod tests {
         let mut desired = sample_hop();
         desired.egresses.push(DesiredEgress {
             branch_id: "preview".to_string(),
-            socket: SocketSpec::srt_connect("172.31.0.11", 7003, 1000),
+            socket: SocketSpec::srt_connect("172.31.0.11", 7003, "internet", 1000),
         });
         let status = HopStatus {
             delivery: None,
@@ -3669,9 +3797,10 @@ mod tests {
                 }),
             ),
             (
-                SocketSpec::srt_connect("10.0.0.2", 7002, 1000),
+                SocketSpec::srt_connect("10.0.0.2", 7002, "internet", 1000),
                 serde_json::json!({
                     "transport": "srt", "role": "connect", "host": "10.0.0.2", "port": 7002,
+                    "network": "internet",
                     "params": { "latency": 1000 }
                 }),
             ),

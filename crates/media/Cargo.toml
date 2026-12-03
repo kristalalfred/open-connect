@@ -29,7 +29,8 @@ thiserror = { workspace = true }
 bytes.workspace = true
 futures.workspace = true
 srt-tokio.workspace = true
-socket2.workspace = true
+socket2 = { workspace = true, features = ["all"] }
+netdev = { workspace = true }
 reed-solomon-simd = "3.1"
 chacha20poly1305 = "0.10"
 hkdf = "0.12"

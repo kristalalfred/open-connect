@@ -224,6 +224,42 @@ fn two_paths_over_two_networks_share_no_attachment_at_either_end() {
 }
 
 #[test]
+fn each_path_from_a_venue_with_two_uplinks_dials_over_the_network_it_was_planned_on() {
+    let mut nodes = dual_homed();
+    nodes[0] = nat_node("source", &["uplink-a", "uplink-b"]);
+    nodes[1] = merging(node(
+        "studio-node",
+        vec![
+            attachment("a", "uplink-a", Some("10.0.0.2")),
+            attachment("b", "uplink-b", Some("10.1.0.2")),
+        ],
+    ));
+    let definition = stream("feed", vec![destination("studio", "studio-node", 2)]);
+    let planned = plan(&definition, &nodes);
+    assert!(planned.single_path.is_empty());
+
+    let sender = hop(&planned, "connect-feed-sender");
+    let dialed: Vec<_> = sender
+        .egresses
+        .iter()
+        .map(|egress| {
+            (
+                egress.branch_id.as_str(),
+                connect_host(&egress.socket),
+                egress.socket.dial_network(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        dialed,
+        [
+            ("studio", "10.0.0.2", Some("uplink-a")),
+            ("studio.2", "10.1.0.2", Some("uplink-b")),
+        ]
+    );
+}
+
+#[test]
 fn a_nat_pair_gets_its_second_path_through_a_second_relay() {
     let definition = stream("feed", vec![destination("studio", "studio-node", 2)]);
     let planned = plan(&definition, &nat_pair());
@@ -242,6 +278,18 @@ fn a_nat_pair_gets_its_second_path_through_a_second_relay() {
         "10.1.0.2"
     );
     assert_eq!(connect_host(&receiver.ingress), "10.0.0.2");
+    assert_eq!(receiver.ingress.dial_network(), Some("internet-a"));
+    assert_eq!(
+        receiver.merge_ingress.as_ref().unwrap().dial_network(),
+        Some("internet-b")
+    );
+    let sender = hop(&planned, "connect-feed-sender");
+    let networks: Vec<_> = sender
+        .egresses
+        .iter()
+        .map(|egress| egress.socket.dial_network())
+        .collect();
+    assert_eq!(networks, [Some("internet-a"), Some("internet-b")]);
 }
 
 #[test]

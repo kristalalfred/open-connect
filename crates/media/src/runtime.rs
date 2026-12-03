@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 use crate::clock::Clock;
 use crate::endpoint::Endpoint;
 use crate::first_copy::{FirstCopy, UNKNOWN_UNCERTAINTY_NS};
+use crate::interface::{Bind, DialInterfaces};
 use crate::merge::{BufferLimits, Merger};
 use crate::record::{MAX_PAYLOAD, Record};
 use crate::rtp::Rtp;
@@ -28,7 +29,21 @@ pub struct Settings {
     pub clock: Clock,
     pub limits: BufferLimits,
     pub bind_ip: IpAddr,
+    pub interfaces: Arc<DialInterfaces>,
     pub rtp: Arc<Rtp>,
+}
+
+impl Settings {
+    #[must_use]
+    pub fn bind(&self, socket: &SocketSpec) -> Bind {
+        Bind {
+            ip: self.bind_ip,
+            interface: self
+                .interfaces
+                .for_network(socket.dial_network())
+                .map(str::to_owned),
+        }
+    }
 }
 
 pub struct Hop {
@@ -773,6 +788,7 @@ mod tests {
             clock: clock.clone(),
             limits: BufferLimits::default(),
             bind_ip: "127.0.0.1".parse().unwrap(),
+            interfaces: Arc::default(),
             rtp: Arc::new(Rtp::new(&rtp)),
         }
     }
@@ -824,6 +840,7 @@ mod tests {
                     socket: SocketSpec::Srt(SrtSpec::Connect {
                         host: "127.0.0.1".into(),
                         port,
+                        network: "loopback".into(),
                         params: params(true, latency),
                     }),
                 })
@@ -1198,6 +1215,7 @@ mod tests {
                     socket: SocketSpec::Srt(SrtSpec::Connect {
                         host: "127.0.0.1".into(),
                         port,
+                        network: "loopback".into(),
                         params: keyed(latency),
                     }),
                 })

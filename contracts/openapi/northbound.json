@@ -6246,6 +6246,15 @@
                       "minimum": 0,
                       "maximum": 65535
                     },
+                    "network": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "minLength": 1,
+                      "maxLength": 63,
+                      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+                    },
                     "url": {
                       "type": [
                         "string",
@@ -6459,6 +6468,15 @@
                       "format": "uint16",
                       "minimum": 0,
                       "maximum": 65535
+                    },
+                    "network": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "minLength": 1,
+                      "maxLength": 63,
+                      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
                     },
                     "url": {
                       "type": [
@@ -6675,6 +6693,15 @@
                         "format": "uint16",
                         "minimum": 0,
                         "maximum": 65535
+                      },
+                      "network": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
                       },
                       "url": {
                         "type": [

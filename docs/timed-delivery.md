@@ -290,7 +290,9 @@ Native defaults are 32,768 pending records, 32 MiB and a 1,000 microsecond
 scheduling bound. Configure these under `media.max_buffer_records`,
 `media.max_buffer_bytes` and `media.scheduling_error_bound_us`. Records and
 bytes are bounded independently. `media.listen_ip` defaults to `0.0.0.0` and
-controls native SRT binding. Each SRT sender has an 8 MiB packet buffer and each hop has a 256-message
+is the local address of native SRT and RTP link sockets, except a dialing
+socket bound to an [interface](nodes.md#dialing-interfaces), which takes its
+address from that interface. Each SRT sender has an 8 MiB packet buffer and each hop has a 256-message
 ingress queue. Each transport has bounded queues; a slow branch
 does not block the other branch. Output absence, backpressure and exhausted
 buffers drop affected records and appear in status.
@@ -315,7 +317,7 @@ schedule. Changes that replace sockets or policies can interrupt media.
 
 ## Status and verification
 
-Southbound protocol version is 17. Native profiles advertise separate origin,
+Southbound protocol version is 18. Native profiles advertise separate origin,
 forward and receiver roles; the timed receiver advertises merge support and
 the `modes` it releases.
 Strom rejects timed desired hops; browser profiles advertise none. Rebuild

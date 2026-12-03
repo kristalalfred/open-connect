@@ -1,4 +1,4 @@
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::clock::Clock;
+use crate::interface::Bind;
 use crate::merge::ClockSample;
 
 pub struct Input {
@@ -82,18 +83,27 @@ fn configured_latency(spec: &SocketSpec) -> Duration {
 
 async fn connect(
     spec: &SocketSpec,
-    bind_ip: IpAddr,
+    bind: &Bind,
     statistics: &Mutex<Statistics>,
 ) -> anyhow::Result<SrtSocket> {
     anyhow::ensure!(
         !statistics.lock().unwrap().invalid,
         "unsupported native SRT parameters"
     );
-    let port = match spec {
-        SocketSpec::Listen { port, .. } => *port,
-        SocketSpec::Connect { .. } => 0,
+    let peer = match spec {
+        SocketSpec::Listen { .. } => None,
+        SocketSpec::Connect { host, port, .. } => Some(
+            tokio::net::lookup_host((host.as_str(), *port))
+                .await?
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("SRT host resolved to no addresses"))?,
+        ),
     };
-    let udp = tokio::net::UdpSocket::bind(SocketAddr::new(bind_ip, port)).await?;
+    let udp = match peer {
+        None => bind.listening(spec.port())?,
+        Some(peer) => bind.dialing(peer)?,
+    };
+    let udp = tokio::net::UdpSocket::from_std(udp.into())?;
     statistics.lock().unwrap().bound = true;
     let params = spec.params();
     let mut builder = SrtSocket::builder()
@@ -111,17 +121,13 @@ async fn connect(
                 u16::from(params.pbkeylen.unwrap_or(32)).try_into().unwrap();
         });
     }
-    Ok(match spec {
-        SocketSpec::Listen { port, .. } => {
-            builder.listen_on(SocketAddr::new(bind_ip, *port)).await?
-        }
-        SocketSpec::Connect { host, port, .. } => {
-            let address = tokio::net::lookup_host((host.as_str(), *port))
+    Ok(match peer {
+        None => {
+            builder
+                .listen_on(SocketAddr::new(bind.ip, spec.port()))
                 .await?
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("SRT host resolved to no addresses"))?;
-            builder.call(address, None).await?
         }
+        Some(peer) => builder.call(peer, None).await?,
     })
 }
 
@@ -132,7 +138,7 @@ impl SocketTask {
         path: usize,
         sender: mpsc::Sender<Input>,
         clock: Clock,
-        bind_ip: IpAddr,
+        bind: Bind,
     ) -> Self {
         let statistics = Arc::new(Mutex::new(Statistics::new(&spec)));
         let shared = statistics.clone();
@@ -140,7 +146,7 @@ impl SocketTask {
         let task = tokio::spawn(async move {
             loop {
                 shared.lock().unwrap().bound = false;
-                match connect(&configuration, bind_ip, &shared).await {
+                match connect(&configuration, &bind, &shared).await {
                     Ok(mut socket) => {
                         {
                             let mut stats = shared.lock().unwrap();
@@ -187,7 +193,7 @@ impl SocketTask {
     }
 
     #[must_use]
-    pub fn output(spec: SocketSpec, bind_ip: IpAddr) -> Self {
+    pub fn output(spec: SocketSpec, bind: Bind) -> Self {
         let statistics = Arc::new(Mutex::new(Statistics::new(&spec)));
         let socket = Arc::new(Mutex::new(None));
         let shared_socket: Arc<Mutex<Option<SrtSocket>>> = socket.clone();
@@ -196,7 +202,7 @@ impl SocketTask {
         let task = tokio::spawn(async move {
             loop {
                 shared.lock().unwrap().bound = false;
-                match connect(&configuration, bind_ip, &shared).await {
+                match connect(&configuration, &bind, &shared).await {
                     Ok(connected) => {
                         shared.lock().unwrap().negotiated_latency_ms =
                             Some(connected.settings().send_tsbpd_latency.as_millis() as u64);
@@ -363,5 +369,86 @@ impl Drop for SocketTask {
     fn drop(&mut self) {
         self.task.abort();
         self.socket.lock().unwrap().take();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use connect_core::SrtParams;
+
+    fn free_port() -> u16 {
+        std::net::UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    }
+
+    fn params() -> SrtParams {
+        SrtParams {
+            latency: Some(20),
+            ..SrtParams::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_caller_bound_to_the_loopback_interface_connects_to_its_listener() {
+        let port = free_port();
+        let (sender, _receiver) = mpsc::channel(8);
+        let listener = SocketTask::input(
+            SocketSpec::Listen {
+                port,
+                params: params(),
+            },
+            0,
+            sender,
+            Clock::new(crate::clock::ClockConfig::SharedHost {
+                domain: "test".into(),
+                tai_offset_secs: 37,
+            }),
+            Bind::ip("127.0.0.1".parse().unwrap()),
+        );
+        let caller = SocketTask::output(
+            SocketSpec::Connect {
+                host: "127.0.0.1".into(),
+                port,
+                network: "loopback".into(),
+                params: params(),
+            },
+            Bind {
+                ip: "127.0.0.1".parse().unwrap(),
+                interface: Some(crate::interface::LOOPBACK.into()),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline
+            && !(caller.status(0).condition == LinkCondition::Connected
+                && listener.status(0).condition == LinkCondition::Connected)
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(caller.status(0).condition, LinkCondition::Connected);
+        assert_eq!(listener.status(0).condition, LinkCondition::Connected);
+    }
+
+    #[tokio::test]
+    async fn a_caller_bound_to_a_missing_interface_never_binds() {
+        let port = free_port();
+        let caller = SocketTask::output(
+            SocketSpec::Connect {
+                host: "127.0.0.1".into(),
+                port,
+                network: "loopback".into(),
+                params: params(),
+            },
+            Bind {
+                ip: "127.0.0.1".parse().unwrap(),
+                interface: Some("connect-none0".into()),
+            },
+        );
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(caller.state(), HopState::Pending);
+        assert_eq!(caller.status(0).condition, LinkCondition::Connecting);
     }
 }

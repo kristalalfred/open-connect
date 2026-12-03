@@ -352,7 +352,7 @@ fn srt_to_rist_flow(hop: &DesiredHop) -> Result<FlowSpec, MappingError> {
         .iter()
         .enumerate()
         .map(|(i, egress)| {
-            let RistSocket::Connect { host, port } = rist_socket(&egress.socket)? else {
+            let RistSocket::Connect { host, port, .. } = rist_socket(&egress.socket)? else {
                 return Err(MappingError::UnsupportedSocket(egress.socket.to_string()));
             };
             let mut props = Map::new();
@@ -826,7 +826,7 @@ mod tests {
             merge_ingress: None,
             egresses: vec![egress(
                 "studio",
-                SocketSpec::srt_connect("172.31.0.10", 7002, 1000),
+                SocketSpec::srt_connect("172.31.0.10", 7002, "internet", 1000),
             )],
             tracks: None,
         }
@@ -872,7 +872,7 @@ mod tests {
         let mut hop = demo_ingress_hop(id);
         hop.egresses.push(egress(
             "preview",
-            SocketSpec::srt_connect("172.31.0.20", 7002, 1000),
+            SocketSpec::srt_connect("172.31.0.20", 7002, "internet", 1000),
         ));
         hop
     }
@@ -954,7 +954,7 @@ mod tests {
         );
 
         let mut caller = demo_ingress_hop("x");
-        caller.ingress = SocketSpec::srt_connect("172.31.0.99", 7001, 200);
+        caller.ingress = SocketSpec::srt_connect("172.31.0.99", 7001, "internet", 200);
         let caller = flow_spec_from_hop(&caller).expect("map");
         assert!(!caller.elements[0].properties.contains_key("keep-listening"));
     }
@@ -993,9 +993,10 @@ mod tests {
     #[test]
     fn the_key_is_percent_encoded_into_the_uri_and_parses_back() {
         let passphrase = "a&b c%d=e#f+g?h";
-        let SocketSpec::Srt(socket) =
-            keyed(SocketSpec::srt_connect("10.0.0.2", 7002, 300), passphrase)
-        else {
+        let SocketSpec::Srt(socket) = keyed(
+            SocketSpec::srt_connect("10.0.0.2", 7002, "internet", 300),
+            passphrase,
+        ) else {
             unreachable!()
         };
         let uri = SrtUri::new(&socket, DEFAULT_SINK_LATENCY);
@@ -1310,7 +1311,7 @@ mod tests {
         let mut hop = whep_gateway_hop();
         hop.egresses.push(egress(
             "preview",
-            SocketSpec::srt_connect("172.26.0.10", 7002, 1000),
+            SocketSpec::srt_connect("172.26.0.10", 7002, "internet", 1000),
         ));
         let error = flow_spec_from_hop(&hop).expect_err("one flow carries one egress shape");
         assert_eq!(
@@ -1333,6 +1334,7 @@ mod tests {
                 SocketSpec::Rist(RistSocket::Connect {
                     host: "172.31.0.10".to_string(),
                     port: 7100,
+                    network: "internet".to_string(),
                 }),
             )],
             tracks: None,
@@ -1378,6 +1380,7 @@ mod tests {
             SocketSpec::Rist(RistSocket::Connect {
                 host: "172.31.0.20".to_string(),
                 port: 7100,
+                network: "internet".to_string(),
             }),
         ));
         let spec = flow_spec_from_hop(&hop).expect("map");
@@ -1433,6 +1436,7 @@ mod tests {
         hop.egresses[0].socket = SocketSpec::Srt(SrtSocket::Connect {
             host: "172.31.0.10".to_string(),
             port: 7002,
+            network: "internet".to_string(),
             params: SrtParams::default(),
         });
         let spec = flow_spec_from_hop(&hop).expect("map");

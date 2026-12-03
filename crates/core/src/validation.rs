@@ -1443,7 +1443,9 @@ mod tests {
         .expect("a class list");
         let egress = &node.capabilities.hop_profiles[0].egress;
         assert!(codes(&node).is_empty());
-        assert!(egress.matches_socket(&crate::SocketSpec::srt_connect("10.0.0.2", 23000, 200)));
+        assert!(egress.matches_socket(&crate::SocketSpec::srt_connect(
+            "10.0.0.2", 23000, "internet", 200
+        )));
         assert!(!egress.matches_socket(&crate::SocketSpec::srt_listen(23000, 200)));
         assert!(egress.offers_webrtc());
         assert!(node.capabilities.offers_webrtc_egress());

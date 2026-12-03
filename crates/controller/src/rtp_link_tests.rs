@@ -208,6 +208,12 @@ fn low_latency_links_between_native_nodes_carry_encrypted_rtp_with_fec_and_the_r
             .iter()
             .all(|egress| matches!(egress.socket, SocketSpec::Rtp(RtpSocket::Connect { .. })))
     );
+    let networks: Vec<_> = origin
+        .egresses
+        .iter()
+        .map(|egress| egress.socket.dial_network())
+        .collect();
+    assert_eq!(networks, [Some("cellular"), Some("fiber")]);
     assert!(matches!(origin.ingress, SocketSpec::Srt(_)));
     assert!(matches!(receiver.egresses[0].socket, SocketSpec::Srt(_)));
     assert_eq!(receiver.delivery.as_ref().unwrap().wait_ms, Some(10 + 20));

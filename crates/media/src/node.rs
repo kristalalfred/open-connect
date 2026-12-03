@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::clock::{Clock, ClockConfig};
+use crate::interface::{DialInterfaces, host_has_interface};
 use crate::merge::BufferLimits;
 use crate::rtp::{Rtp, RtpConfig};
 use crate::runtime::{Hop, OriginState, RTP_TO_SRT, SRT_FORWARD, SRT_TO_RTP, Settings};
@@ -36,6 +37,7 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct MediaConfig {
     pub listen_ip: IpAddr,
+    pub interfaces: BTreeMap<String, String>,
     pub max_buffer_records: usize,
     pub max_buffer_bytes: usize,
     pub scheduling_error_bound_us: u32,
@@ -46,6 +48,7 @@ impl Default for MediaConfig {
         let limits = BufferLimits::default();
         Self {
             listen_ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            interfaces: BTreeMap::new(),
             max_buffer_records: limits.records,
             max_buffer_bytes: limits.bytes,
             scheduling_error_bound_us: limits.scheduling_error_us,
@@ -307,6 +310,11 @@ impl Config {
 
 pub async fn run(config: Config) -> Result<()> {
     config.validate()?;
+    let interfaces = DialInterfaces::resolve(
+        &config.node.topology,
+        &config.media.interfaces,
+        host_has_interface,
+    )?;
     let clock = Clock::new(config.clock.clone());
     anyhow::ensure!(!clock.domain().is_empty(), "clock domain must not be empty");
     clock.refresh().await;
@@ -367,6 +375,7 @@ pub async fn run(config: Config) -> Result<()> {
         clock: clock.clone(),
         limits: config.media.limits(),
         bind_ip: config.media.listen_ip,
+        interfaces: Arc::new(interfaces),
         rtp: Arc::new(Rtp::new(&config.rtp)),
     };
     let mut hops = BTreeMap::new();
@@ -434,5 +443,69 @@ mod tests {
         let config: Config = serde_norway::from_str(&with_site).unwrap();
         let error = format!("{:#}", config.validate().unwrap_err());
         assert!(error.contains("topology.site"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_dialing_socket_binds_to_the_interface_named_for_its_network() {
+        let config: Config = serde_norway::from_str(&format!(
+            r"
+node:
+  id: venue
+  southbound_url: http://127.0.0.1:8082
+  listen: 127.0.0.1:0
+  topology:
+    attachments:
+      - {{ id: wifi, network: uplink-a, dial: true }}
+      - {{ id: tether, network: uplink-b, dial: true }}
+clock: {{ provider: shared_host, domain: test, tai_offset_secs: 37 }}
+media:
+  interfaces: {{ tether: {} }}
+",
+            crate::interface::LOOPBACK
+        ))
+        .unwrap();
+        config.validate().unwrap();
+        let settings = Settings {
+            clock: Clock::new(config.clock.clone()),
+            limits: config.media.limits(),
+            bind_ip: config.media.listen_ip,
+            interfaces: Arc::new(
+                DialInterfaces::resolve(
+                    &config.node.topology,
+                    &config.media.interfaces,
+                    host_has_interface,
+                )
+                .unwrap(),
+            ),
+            rtp: Arc::new(Rtp::new(&config.rtp)),
+        };
+        let interface = |network: &str| {
+            settings
+                .bind(&connect_core::SocketSpec::srt_connect(
+                    "192.0.2.1",
+                    9000,
+                    network,
+                    120,
+                ))
+                .interface
+        };
+        assert_eq!(
+            interface("uplink-b").as_deref(),
+            Some(crate::interface::LOOPBACK)
+        );
+        assert_eq!(interface("uplink-a"), None);
+        assert_eq!(
+            settings
+                .bind(&connect_core::SocketSpec::srt_listen(9000, 120))
+                .interface,
+            None
+        );
+
+        let mut missing = config.media.interfaces.clone();
+        missing.insert("tether".into(), "connect-none0".into());
+        let error = DialInterfaces::resolve(&config.node.topology, &missing, host_has_interface)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("connect-none0"), "{error}");
     }
 }
