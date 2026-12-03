@@ -32,9 +32,11 @@ stream, and `connect plan -f` previews its placement without storing it.
 | `input: { node, id }` | source | One of the node's own [inputs](nodes.md#inputs-and-outputs), such as a camera or an application's audio. |
 | `output: { node, id }` | destination | One of the node's own [outputs](nodes.md#inputs-and-outputs), such as a video element or speakers. |
 
-`network` pins the shared network a peer reaches the node on. Without it, the
-controller takes the node's listener on the lowest network id, then the lowest
-attachment id. A `remote` listener must name its network.
+On an `srt`, `whip` or `whep` endpoint on a node, `network` picks the network of
+the listener the outside peer reaches. Without it, the controller takes the
+node's listener on the lowest network id, then the lowest attachment id. It does
+not constrain the links between nodes. A `remote` listener must name its
+network, and the stream dials it over that network.
 
 `id` on an `input` or `output` names one the node declares, and is required.
 `srt`, `whip` and `whep` endpoints are

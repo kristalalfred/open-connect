@@ -10,7 +10,7 @@ use connect_core::{
 use crate::keys::LinkKeys;
 use crate::path::{
     PlacementError, PlannedStream, PortAllocator, SinglePath, derive_path, derive_stream,
-    destination_nodes, destination_path_status, shared_hop_id,
+    destination_nodes, destination_path_status, shared_hop_id, stream_endpoints,
 };
 use crate::peers::PeerPlanning;
 use crate::reconcile;
@@ -257,6 +257,104 @@ fn each_path_from_a_venue_with_two_uplinks_dials_over_the_network_it_was_planned
             ("studio.2", "10.1.0.2", Some("uplink-b")),
         ]
     );
+}
+
+fn listen_only(mut attachment: NetworkAttachment) -> NetworkAttachment {
+    attachment.dial = false;
+    attachment
+}
+
+fn venue_and_cloud() -> Vec<NodeDescriptor> {
+    vec![
+        node(
+            "venue",
+            vec![
+                attachment("wifi", "uplink-a", None),
+                attachment("tether", "uplink-b", None),
+                listen_only(attachment("local", "venue-local", Some("192.168.0.10"))),
+            ],
+        ),
+        merging(node(
+            "cloud",
+            vec![
+                attachment("a", "uplink-a", Some("10.0.0.2")),
+                attachment("b", "uplink-b", Some("10.1.0.2")),
+                listen_only(attachment("studio", "studio", Some("172.30.0.2"))),
+            ],
+        )),
+    ]
+}
+
+fn pin_network(transport: &mut StreamTransport, network: &str) {
+    let StreamTransport::Srt(endpoint) = transport else {
+        panic!("expected an SRT endpoint");
+    };
+    endpoint.network = Some(network.to_string());
+}
+
+fn uplinks_dialed(planned: &PlannedStream, sender: &str) -> Vec<(String, String, Option<String>)> {
+    hop(planned, sender)
+        .egresses
+        .iter()
+        .map(|egress| {
+            (
+                egress.branch_id.clone(),
+                connect_host(&egress.socket).to_string(),
+                egress.socket.dial_network().map(str::to_string),
+            )
+        })
+        .collect()
+}
+
+fn over_both_uplinks() -> Vec<(String, String, Option<String>)> {
+    vec![
+        (
+            "studio".to_string(),
+            "10.0.0.2".to_string(),
+            Some("uplink-a".to_string()),
+        ),
+        (
+            "studio.2".to_string(),
+            "10.1.0.2".to_string(),
+            Some("uplink-b".to_string()),
+        ),
+    ]
+}
+
+#[test]
+fn a_destination_network_the_sender_cannot_dial_places_only_the_consumer_listener() {
+    let mut definition = stream("feed", vec![destination("studio", "cloud", 2)]);
+    definition.source = endpoint("venue");
+    pin_network(&mut definition.destinations[0].endpoint, "studio");
+    let nodes = venue_and_cloud();
+
+    let planned = plan(&definition, &nodes);
+    assert!(planned.single_path.is_empty());
+    assert_eq!(
+        uplinks_dialed(&planned, "connect-feed-sender"),
+        over_both_uplinks()
+    );
+    let endpoints = stream_endpoints(&definition, &planned.path, &nodes).unwrap();
+    let consumer = endpoints.destinations[0].endpoint.as_ref().unwrap();
+    assert_eq!(consumer.host.as_deref(), Some("172.30.0.2"));
+}
+
+#[test]
+fn a_source_network_the_receiver_does_not_listen_on_places_only_the_producer_listener() {
+    let mut definition = stream("feed", vec![destination("studio", "cloud", 2)]);
+    definition.source = endpoint("venue");
+    pin_network(&mut definition.source, "venue-local");
+    let nodes = venue_and_cloud();
+
+    let planned = plan(&definition, &nodes);
+    assert!(planned.single_path.is_empty());
+    assert_eq!(
+        uplinks_dialed(&planned, "connect-feed-sender"),
+        over_both_uplinks()
+    );
+    let endpoints = stream_endpoints(&definition, &planned.path, &nodes).unwrap();
+    let producer = endpoints.ingress.as_ref().unwrap();
+    assert_eq!(producer.host.as_deref(), Some("192.168.0.10"));
 }
 
 #[test]

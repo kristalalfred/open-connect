@@ -972,11 +972,8 @@ fn derive_on(
     let timing = crate::timed::origin(stream, nodes)?;
     let ingress_ms = ingress_latency(stream, &source);
     let sender_id = sender_hop_id(&stream.name);
-    let source_station = Station {
-        node_id: sender_node.to_string(),
-        network: source.network.map(str::to_string),
-        avoid: Vec::new(),
-    };
+    require_network(sender_node, source.network, nodes)?;
+    let source_station = Station::on(sender_node);
 
     let mut sender_egresses = Vec::with_capacity(stream.destinations.len());
     let mut downstream = Vec::new();
@@ -1008,6 +1005,9 @@ fn derive_on(
         }
         let branch_id = destination.id.clone();
         let dest = read_endpoint(&destination.endpoint)?;
+        if let Placement::Node(node_id) = dest.placement {
+            require_network(node_id, dest.network, nodes)?;
+        }
         relays.fec = rtp_fec(destination, &dest);
 
         let second_path_relays = if destination.attempted_paths() > 1 {
@@ -1068,7 +1068,7 @@ fn derive_on(
                         &id,
                     )?;
                     let bridge = ChainHop {
-                        station: Station::relay(&relay),
+                        station: Station::on(&relay),
                         id,
                         role: HopRole::Bridge,
                     };
@@ -1876,15 +1876,13 @@ fn push_egress(
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct Station {
     node_id: String,
-    network: Option<String>,
     avoid: Vec<String>,
 }
 
 impl Station {
-    fn relay(node_id: &str) -> Self {
+    fn on(node_id: &str) -> Self {
         Self {
             node_id: node_id.to_string(),
-            network: None,
             avoid: Vec::new(),
         }
     }
@@ -1929,7 +1927,7 @@ fn chain_hops<'a>(
     let mut ports = ScratchPorts::new(ports);
     let mut stations: Vec<Station> = Vec::with_capacity(dest.via.len());
     let mut peer_routes = Vec::new();
-    for station in dest.via.iter().map(|id| Station::relay(id)) {
+    for station in dest.via.iter().map(|id| Station::on(id)) {
         let via_hop = bridge_hop_id(stream, destination_id, stations.len());
         peer_routes.extend(relay_before(
             &mut stations,
@@ -1947,11 +1945,7 @@ fn chain_hops<'a>(
     let terminal = match dest.placement {
         Placement::Remote(remote) => ChainTerminal::Remote(remote),
         Placement::Node(node_id) => {
-            let station = Station {
-                node_id: node_id.to_string(),
-                network: dest.network.map(str::to_string),
-                avoid: Vec::new(),
-            };
+            let station = Station::on(node_id);
             peer_routes.extend(relay_before(
                 &mut stations,
                 (stream, destination_id),
@@ -2045,13 +2039,8 @@ impl<'p> RelayCache<'p> {
                 .iter()
                 .filter(|node| node.status != NodeStatus::Offline && node.id != upstream.node_id)
                 .filter_map(|node| {
-                    listened_link(
-                        upstream,
-                        &Station::relay(&node.id),
-                        nodes,
-                        self.fec.is_some(),
-                    )
-                    .map(|link| (node.id.clone(), link))
+                    listened_link(upstream, &Station::on(&node.id), nodes, self.fec.is_some())
+                        .map(|link| (node.id.clone(), link))
                 })
                 .collect()
         })
@@ -2118,7 +2107,7 @@ fn relay_before(
             }
         };
         ports.reserve(relay.node, relay.claimed);
-        chain.push(Station::relay(&relay.node.id));
+        chain.push(Station::on(&relay.node.id));
         return Ok(Some(route(PeerChoice::Relayed {
             relay: relay.node.id.clone(),
             because,
@@ -2135,7 +2124,7 @@ fn relay_before(
     )
     .unwrap_or_else(|| Err(failure.into_error(&upstream.node_id, &next.node_id)))?;
     ports.reserve(relay.node, relay.claimed);
-    chain.push(Station::relay(&relay.node.id));
+    chain.push(Station::on(&relay.node.id));
     Ok(None)
 }
 
@@ -2163,7 +2152,7 @@ fn pick_relay<'n>(
         .filter(|(id, _)| id != &downstream.node_id && !avoid.contains(id))
         .filter_map(|(id, ingress)| {
             let node = find_node(nodes, id)?;
-            let egress = listened_link(&Station::relay(&node.id), downstream, nodes, rtp)?;
+            let egress = listened_link(&Station::on(&node.id), downstream, nodes, rtp)?;
             node.capabilities
                 .hop_profiles
                 .iter()
@@ -2299,12 +2288,6 @@ impl ResolvedEnd<'_> {
             .topology
             .attachments
             .iter()
-            .filter(|attachment| {
-                self.station
-                    .network
-                    .as_deref()
-                    .is_none_or(|network| attachment.network == network)
-            })
             .filter(|attachment| !self.station.avoid.contains(&attachment.id))
             .collect();
         attachments
@@ -2319,12 +2302,6 @@ impl ResolvedEnd<'_> {
             .attachments
             .iter()
             .filter(|attachment| attachment.network == network && attachment.dial)
-            .filter(|attachment| {
-                self.station
-                    .network
-                    .as_deref()
-                    .is_none_or(|constraint| attachment.network == constraint)
-            })
             .collect();
         if dialing.is_empty()
             || dialing
@@ -2675,18 +2652,6 @@ fn resolve_station<'a>(
         find_node(nodes, &station.node_id).ok_or_else(|| PlacementError::NodeNotRegistered {
             node: station.node_id.clone(),
         })?;
-    if let Some(network) = &station.network
-        && !node
-            .topology
-            .attachments
-            .iter()
-            .any(|attachment| attachment.network == *network)
-    {
-        return Err(PlacementError::UnknownNetwork {
-            node: node.id.clone(),
-            network: network.clone(),
-        });
-    }
     Ok(ResolvedEnd { node, station })
 }
 
@@ -2843,21 +2808,7 @@ fn signalling_listener(
     endpoint_id: &str,
     nodes: &[NodeDescriptor],
 ) -> Result<SocketSpec, PlacementError> {
-    let node = find_node(nodes, node_id).ok_or_else(|| PlacementError::NodeNotRegistered {
-        node: node_id.to_string(),
-    })?;
-    if let Some(network) = network
-        && !node
-            .topology
-            .attachments
-            .iter()
-            .any(|attachment| attachment.network == network)
-    {
-        return Err(PlacementError::UnknownNetwork {
-            node: node.id.clone(),
-            network: network.to_string(),
-        });
-    }
+    let node = require_network(node_id, network, nodes)?;
     let mut candidates: Vec<_> = node
         .topology
         .attachments
@@ -2978,6 +2929,29 @@ fn fnv1a(key: &str) -> u64 {
 
 fn find_node<'a>(nodes: &'a [NodeDescriptor], id: &str) -> Option<&'a NodeDescriptor> {
     nodes.iter().find(|node| node.id == id)
+}
+
+fn require_network<'a>(
+    node_id: &str,
+    network: Option<&str>,
+    nodes: &'a [NodeDescriptor],
+) -> Result<&'a NodeDescriptor, PlacementError> {
+    let node = find_node(nodes, node_id).ok_or_else(|| PlacementError::NodeNotRegistered {
+        node: node_id.to_string(),
+    })?;
+    if let Some(network) = network
+        && !node
+            .topology
+            .attachments
+            .iter()
+            .any(|attachment| attachment.network == network)
+    {
+        return Err(PlacementError::UnknownNetwork {
+            node: node.id.clone(),
+            network: network.to_string(),
+        });
+    }
+    Ok(node)
 }
 
 pub fn stream_endpoints(
@@ -4255,12 +4229,18 @@ mod tests {
     }
 
     #[test]
-    fn node_ref_destination_resolves_named_network() {
+    fn node_ref_destination_network_places_the_consumer_listener_and_not_the_link() {
         let mut stream = contribution();
         srt_dest(&mut stream, 0).network = Some("public".to_string());
+        let nodes = nodes_with_a_public_network();
 
-        let path = derive(&stream, &nodes_with_a_public_network()).expect("derive");
-        assert_eq!(host(&path.hops[0].egresses[0]), Some("203.0.113.7"));
+        let path = derive(&stream, &nodes).expect("derive");
+        assert_eq!(host(&path.hops[0].egresses[0]), Some("172.27.0.10"));
+        let endpoints = stream_endpoints(&stream, &path, &nodes).expect("endpoints");
+        assert_eq!(
+            addr(&endpoints.destinations[0].endpoint).host.as_deref(),
+            Some("203.0.113.7")
+        );
     }
 
     #[test]
@@ -4427,20 +4407,9 @@ mod tests {
     }
 
     #[test]
-    fn sender_egress_uses_planned_delivery_without_a_reported_ingress_address() {
-        let path = derive(&contribution(), &nodes()).expect("derive");
-        assert_eq!(host(&path.hops[0].egresses[0]), Some("172.27.0.10"));
-        assert_eq!(
-            srt(&path.hops[0].egresses[0]).port(),
-            srt(&path.hops[1].ingress).port()
-        );
-    }
-
-    #[test]
-    fn sender_egress_ignores_a_reported_ingress_address_even_for_a_named_network() {
-        let mut stream = contribution();
-        srt_dest(&mut stream, 0).network = Some("public".to_string());
-        let nodes = nodes_with_a_public_network();
+    fn sender_egress_ignores_a_reported_ingress_address() {
+        let stream = contribution();
+        let nodes = nodes();
 
         let observed = vec![HopStatus {
             delivery: None,
@@ -4452,7 +4421,7 @@ mod tests {
                 peer: None,
                 condition: LinkCondition::Idle,
                 resolved: Some(ResolvedAddr {
-                    host: "172.27.0.10".to_string(),
+                    host: "172.27.0.99".to_string(),
                     port: 9002,
                 }),
                 stats: None,
@@ -4479,13 +4448,23 @@ mod tests {
         .expect("derive");
         assert_eq!(
             host(&path.hops[0].egresses[0]),
-            Some("203.0.113.7"),
-            "keeps the named network's host"
+            Some("172.27.0.10"),
+            "keeps the planned host"
         );
         assert_eq!(
             srt(&path.hops[0].egresses[0]).port(),
             srt(&path.hops[1].ingress).port(),
             "keeps the planned port"
+        );
+    }
+
+    #[test]
+    fn sender_egress_uses_planned_delivery_without_a_reported_ingress_address() {
+        let path = derive(&contribution(), &nodes()).expect("derive");
+        assert_eq!(host(&path.hops[0].egresses[0]), Some("172.27.0.10"));
+        assert_eq!(
+            srt(&path.hops[0].egresses[0]).port(),
+            srt(&path.hops[1].ingress).port()
         );
     }
 
@@ -5258,20 +5237,6 @@ mod tests {
         assert_eq!(output.host.as_deref(), Some("172.27.0.10"));
         assert_eq!(output.port, Some(consumer_port));
         assert_eq!(output.url, format!("srt://172.27.0.10:{consumer_port}"));
-    }
-
-    #[test]
-    fn stream_endpoints_follow_named_network() {
-        let mut stream = contribution();
-        srt_dest(&mut stream, 0).network = Some("public".to_string());
-        let nodes = nodes_with_a_public_network();
-
-        let path = derive(&stream, &nodes).expect("derive");
-        let endpoints = stream_endpoints(&stream, &path, &nodes).expect("endpoints");
-        assert_eq!(
-            addr(&endpoints.destinations[0].endpoint).host.as_deref(),
-            Some("203.0.113.7")
-        );
     }
 
     fn plan(stream: &StreamDefinition, nodes: &[NodeDescriptor]) -> Path {
