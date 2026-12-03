@@ -65,3 +65,6 @@ all = { level = "warn", priority = -1 }
 lto = "thin"
 codegen-units = 4
 strip = "symbols"
+
+[patch.crates-io]
+srt-protocol = { git = "https://github.com/KristalAlfred/srt-rs", rev = "b4837591a6fac339e06be62c52093f0186a3a2fe" }

@@ -235,8 +235,10 @@ impl SocketTask {
                                             );
                                             stats.packets_sent_lost = sample.tx_dropped_data;
                                             stats.packets_retransmitted = sample.tx_retransmit_data;
-                                            stats.rtt_ms =
-                                                Some(sample.tx_average_rtt.as_secs_f64() * 1_000.0);
+                                            stats.rtt_ms = (!sample.tx_average_rtt.is_zero())
+                                                .then_some(
+                                                    sample.tx_average_rtt.as_secs_f64() * 1_000.0,
+                                                );
                                             last_library_drops = sample.tx_dropped_data;
                                             if sample.tx_buffered_data > 0
                                                 && last_wire_progress.elapsed()
@@ -430,6 +432,43 @@ mod tests {
         }
         assert_eq!(caller.status(0).condition, LinkCondition::Connected);
         assert_eq!(listener.status(0).condition, LinkCondition::Connected);
+    }
+
+    #[tokio::test]
+    async fn a_sending_caller_reports_the_measured_round_trip_time() {
+        let port = free_port();
+        let (sender, _receiver) = mpsc::channel(1024);
+        let _listener = SocketTask::input(
+            SocketSpec::Listen {
+                port,
+                params: params(),
+            },
+            0,
+            sender,
+            Clock::new(crate::clock::ClockConfig::SharedHost {
+                domain: "test".into(),
+                tai_offset_secs: 37,
+            }),
+            Bind::ip("127.0.0.1".parse().unwrap()),
+        );
+        let caller = SocketTask::output(
+            SocketSpec::Connect {
+                host: "127.0.0.1".into(),
+                port,
+                network: "loopback".into(),
+                params: params(),
+            },
+            Bind::ip("127.0.0.1".parse().unwrap()),
+        );
+        assert_eq!(caller.status(0).stats.and_then(|stats| stats.rtt_ms), None);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut rtt = None;
+        while Instant::now() < deadline && rtt.is_none() {
+            let _ = caller.try_send(Bytes::from_static(&[0x47; 1316]), 0);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            rtt = caller.status(0).stats.and_then(|stats| stats.rtt_ms);
+        }
+        assert!(rtt.is_some_and(|rtt| rtt > 0.0), "{rtt:?}");
     }
 
     #[tokio::test]

@@ -2630,8 +2630,7 @@ dependencies = [
 [[package]]
 name = "srt-protocol"
 version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22790a85cd5d34355e9fc246ded6a1f037add6fd0e0efe4d4914c2d51c20f246"
+source = "git+https://github.com/KristalAlfred/srt-rs?rev=b4837591a6fac339e06be62c52093f0186a3a2fe#b4837591a6fac339e06be62c52093f0186a3a2fe"
 dependencies = [
  "aes",
  "array-init",
