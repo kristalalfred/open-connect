@@ -84,7 +84,7 @@ as heard at the takeover. A restart with Postgres works the same way.
 
 ### Schema version
 
-The `schema_version` table records version `4`. Empty and unversioned databases
+The `schema_version` table records version `5`. Empty and unversioned databases
 are initialized at that version. Older versions migrate in one transaction:
 
 | From | Change |
@@ -92,6 +92,7 @@ are initialized at that version. Older versions migrate in one transaction:
 | `1` | Adds `streams.source_revision`, seeded from each stream's current revision. |
 | `2` | Rewrites a stored `device` source as an `input` with id `camera`, and a `device` destination as an `output` with id `player`. |
 | `3` | Adds `controller_lease.address`. |
+| `4` | Removes `network` from stored `input` and `output` endpoints. |
 
 Existing stream definitions, generations and ETags are preserved. Other versions
 are refused without changing the database. Back up the database before

@@ -453,13 +453,7 @@ fn validate_transport(
                     "input belongs on the source, not a destination",
                 ));
             }
-            validate_local_endpoint(
-                &endpoint.node,
-                &endpoint.id,
-                endpoint.network.as_deref(),
-                &path,
-                issues,
-            );
+            validate_local_endpoint(&endpoint.node, &endpoint.id, &path, issues);
         }
         StreamTransport::Output(endpoint) => {
             let path = format!("{path}.output");
@@ -470,13 +464,7 @@ fn validate_transport(
                     "output belongs on a destination, not the source",
                 ));
             }
-            validate_local_endpoint(
-                &endpoint.node,
-                &endpoint.id,
-                endpoint.network.as_deref(),
-                &path,
-                issues,
-            );
+            validate_local_endpoint(&endpoint.node, &endpoint.id, &path, issues);
         }
         StreamTransport::Whip(endpoint) => {
             let path = format!("{path}.whip");
@@ -503,18 +491,9 @@ fn validate_transport(
     }
 }
 
-fn validate_local_endpoint(
-    node: &str,
-    id: &str,
-    network: Option<&str>,
-    path: &str,
-    issues: &mut Vec<ValidationIssue>,
-) {
+fn validate_local_endpoint(node: &str, id: &str, path: &str, issues: &mut Vec<ValidationIssue>) {
     validate_id(node, &format!("{path}.node"), "node id", issues);
     validate_id(id, &format!("{path}.id"), "id", issues);
-    if let Some(network) = network {
-        validate_id(network, &format!("{path}.network"), "network id", issues);
-    }
 }
 
 fn validate_signalling(
@@ -783,7 +762,6 @@ mod tests {
         LocalEndpoint {
             node: node.to_string(),
             id: id.to_string(),
-            network: None,
         }
     }
 
@@ -791,7 +769,6 @@ mod tests {
         OutputEndpoint {
             node: node.to_string(),
             id: id.to_string(),
-            network: None,
             latency: None,
         }
     }
@@ -1266,7 +1243,10 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.source.kind(), "whip");
         assert_eq!(parsed.source.node(), Some("strom-node-1"));
-        assert_eq!(parsed.source.network(), Some("internet"));
+        let StreamTransport::Whip(whip) = &parsed.source else {
+            panic!("expected a whip source");
+        };
+        assert_eq!(whip.network.as_deref(), Some("internet"));
         assert_eq!(parsed.destinations[0].endpoint.kind(), "whep");
         assert!(
             serde_json::from_value::<StreamDefinition>(serde_json::json!({

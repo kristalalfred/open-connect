@@ -512,16 +512,6 @@ impl StreamTransport {
     }
 
     #[must_use]
-    pub fn network(&self) -> Option<&str> {
-        match self {
-            Self::Srt(endpoint) => endpoint.network.as_deref(),
-            Self::Input(endpoint) => endpoint.network.as_deref(),
-            Self::Output(endpoint) => endpoint.network.as_deref(),
-            Self::Whip(endpoint) | Self::Whep(endpoint) => endpoint.network.as_deref(),
-        }
-    }
-
-    #[must_use]
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Srt(_) => Transport::Srt.name(),
@@ -584,9 +574,6 @@ pub struct LocalEndpoint {
         regex(pattern = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
     )]
     pub id: String,
-
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub network: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -603,9 +590,6 @@ pub struct OutputEndpoint {
         regex(pattern = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
     )]
     pub id: String,
-
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub network: Option<String>,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latency: Option<u32>,
@@ -3686,7 +3670,6 @@ mod tests {
             StreamTransport::Input(LocalEndpoint {
                 node: "browser-a1b2".to_string(),
                 id: "camera".to_string(),
-                network: None,
             })
         );
         assert_eq!(
@@ -3694,7 +3677,6 @@ mod tests {
             StreamTransport::Output(OutputEndpoint {
                 node: "filips-mac".to_string(),
                 id: "speakers".to_string(),
-                network: None,
                 latency: None,
             })
         );
@@ -3765,7 +3747,6 @@ mod tests {
             source: StreamTransport::Input(LocalEndpoint {
                 node: "browser-a1b2".to_string(),
                 id: "camera".to_string(),
-                network: None,
             }),
             destinations: vec![StreamDestination {
                 delivery: None,

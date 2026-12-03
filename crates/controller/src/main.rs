@@ -5330,7 +5330,6 @@ mod tests {
         cam.source = StreamTransport::Input(connect_core::LocalEndpoint {
             node: "browser-a1b2".to_string(),
             id: "camera".to_string(),
-            network: None,
         });
         state
             .streams
@@ -5430,12 +5429,10 @@ mod tests {
         spec.source = StreamTransport::Input(connect_core::LocalEndpoint {
             node: "alfreds-mac".to_string(),
             id: "music".to_string(),
-            network: None,
         });
         spec.destinations[0].endpoint = StreamTransport::Output(connect_core::OutputEndpoint {
             node: "alfreds-mac".to_string(),
             id: "speakers".to_string(),
-            network: None,
             latency: None,
         });
         state

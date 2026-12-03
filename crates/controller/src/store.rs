@@ -64,7 +64,7 @@ pub enum StoreError {
     SchemaVersion { found: i32, supported: i32 },
 }
 
-const SCHEMA_VERSION: i32 = 4;
+const SCHEMA_VERSION: i32 = 5;
 
 const LEASE_ADDRESS_MIGRATION: &str =
     "ALTER TABLE controller_lease ADD COLUMN IF NOT EXISTS address TEXT";
@@ -86,6 +86,23 @@ const LOCAL_ENDPOINT_MIGRATION: [&str; 2] = [
       WHERE EXISTS (
               SELECT 1 FROM jsonb_array_elements(definition->'destinations') AS destination
                WHERE destination ? 'device')",
+];
+
+const LOCAL_ENDPOINT_NETWORK_MIGRATION: [&str; 2] = [
+    "UPDATE streams
+        SET definition = definition #- '{source,input,network}'
+      WHERE definition->'source'->'input' ? 'network'",
+    "UPDATE streams
+        SET definition = jsonb_set(definition, '{destinations}', (
+              SELECT jsonb_agg(
+                       CASE WHEN destination->'output' ? 'network'
+                            THEN destination #- '{output,network}'
+                            ELSE destination END
+                       ORDER BY position)
+                FROM jsonb_array_elements(definition->'destinations') WITH ORDINALITY AS t(destination, position)))
+      WHERE EXISTS (
+              SELECT 1 FROM jsonb_array_elements(definition->'destinations') AS destination
+               WHERE destination->'output' ? 'network')",
 ];
 
 fn positive_counter(value: i64, field: &'static str) -> Result<u64, StoreError> {
@@ -250,6 +267,9 @@ impl PgStore {
             }
             if found < 4 {
                 steps.push(LEASE_ADDRESS_MIGRATION);
+            }
+            if found < 5 {
+                steps.extend(LOCAL_ENDPOINT_NETWORK_MIGRATION);
             }
             for step in steps {
                 sqlx::query(step)
@@ -1993,7 +2013,6 @@ pub(crate) mod tests {
             StreamTransport::Input(connect_core::LocalEndpoint {
                 node: "browser-a1b2".into(),
                 id: "camera".into(),
-                network: None,
             })
         );
         assert!(matches!(
@@ -2006,7 +2025,6 @@ pub(crate) mod tests {
             StreamTransport::Output(connect_core::OutputEndpoint {
                 node: "browser-c3d4".into(),
                 id: "player".into(),
-                network: Some("internet".into()),
                 latency: None,
             })
         );
@@ -2280,6 +2298,53 @@ pub(crate) mod tests {
         );
         let loaded = store.load_streams().await.unwrap();
         assert_eq!(loaded[0].spec, kept.spec);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a running Postgres via DATABASE_URL"]
+    async fn version_four_migration_drops_the_network_of_inputs_and_outputs() {
+        let url = fresh_database().await;
+        let store = leading_pg_store(&url).await;
+        let kept = store.create_stream(&stream("kept")).await.unwrap();
+        run_sql(
+            &url,
+            r#"INSERT INTO streams (name, definition, generation, revision, source_revision)
+               VALUES ('cam', '{"name": "cam",
+                                "source": {"input": {"node": "browser-a1b2", "id": "camera", "network": "internet"}},
+                                "destinations": [
+                                  {"id": "studio", "srt": {"node": "strom-node-2", "network": "studio-lan"}},
+                                  {"id": "guest", "output": {"node": "browser-c3d4", "id": "player", "network": "internet", "latency": 120}}
+                                ]}', 3, 900, 900)"#,
+        )
+        .await;
+        run_sql(&url, "UPDATE schema_version SET version = 4").await;
+        PgStore::connect(&url).await.unwrap();
+
+        let loaded = store.load_streams().await.unwrap();
+        let cam = loaded.iter().find(|s| s.spec.name == "cam").unwrap();
+        assert_eq!(
+            cam.spec.source,
+            StreamTransport::Input(connect_core::LocalEndpoint {
+                node: "browser-a1b2".into(),
+                id: "camera".into(),
+            })
+        );
+        let StreamTransport::Srt(studio) = &cam.spec.destinations[0].endpoint else {
+            panic!("expected an SRT destination");
+        };
+        assert_eq!(studio.network.as_deref(), Some("studio-lan"));
+        assert_eq!(
+            cam.spec.destinations[1].endpoint,
+            StreamTransport::Output(connect_core::OutputEndpoint {
+                node: "browser-c3d4".into(),
+                id: "player".into(),
+                latency: Some(120),
+            })
+        );
+        assert_eq!((cam.generation, cam.revision), (3, 900));
+        let kept_loaded = loaded.iter().find(|s| s.spec.name == "kept").unwrap();
+        assert_eq!(kept_loaded.spec, kept.spec);
+        assert_eq!(recorded_version(&url).await, SCHEMA_VERSION);
     }
 
     #[tokio::test]

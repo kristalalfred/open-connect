@@ -208,17 +208,12 @@ fn read_endpoint(endpoint: &StreamTransport) -> Result<Endpoint<'_>, PlacementEr
             passphrase: endpoint.passphrase.as_ref(),
             terminal: Terminal::Srt,
         }),
-        StreamTransport::Input(endpoint) => Ok(local(
-            &endpoint.node,
-            &endpoint.id,
-            endpoint.network.as_deref(),
-            None,
-            LocalEnd::Input,
-        )),
+        StreamTransport::Input(endpoint) => {
+            Ok(local(&endpoint.node, &endpoint.id, None, LocalEnd::Input))
+        }
         StreamTransport::Output(endpoint) => Ok(local(
             &endpoint.node,
             &endpoint.id,
-            endpoint.network.as_deref(),
             endpoint.latency,
             LocalEnd::Output,
         )),
@@ -227,16 +222,10 @@ fn read_endpoint(endpoint: &StreamTransport) -> Result<Endpoint<'_>, PlacementEr
     }
 }
 
-fn local<'a>(
-    node: &'a str,
-    id: &'a str,
-    network: Option<&'a str>,
-    latency: Option<u32>,
-    end: LocalEnd,
-) -> Endpoint<'a> {
+fn local<'a>(node: &'a str, id: &'a str, latency: Option<u32>, end: LocalEnd) -> Endpoint<'a> {
     Endpoint {
         placement: Placement::Node(node),
-        network,
+        network: None,
         via: &[],
         latency,
         passphrase: None,
@@ -3261,7 +3250,6 @@ mod contract_tests {
             source: StreamTransport::Input(LocalEndpoint {
                 node: "field-kit".to_string(),
                 id: "mic".to_string(),
-                network: None,
             }),
             destinations: vec![StreamDestination {
                 delivery: None,
@@ -3270,7 +3258,6 @@ mod contract_tests {
                 endpoint: StreamTransport::Output(OutputEndpoint {
                     node: "desk".to_string(),
                     id: "speakers".to_string(),
-                    network: None,
                     latency,
                 }),
             }],
@@ -3425,7 +3412,6 @@ mod contract_tests {
             source: StreamTransport::Input(LocalEndpoint {
                 node: "browser".to_string(),
                 id: "camera".to_string(),
-                network: Some("internet".to_string()),
             }),
             destinations: vec![destination("studio", "studio-node")],
         };
@@ -3486,7 +3472,6 @@ mod contract_tests {
             source: StreamTransport::Input(LocalEndpoint {
                 node: "browser".to_string(),
                 id: "camera".to_string(),
-                network: None,
             }),
             destinations: vec![
                 destination("preview", "preview-node"),
@@ -5531,7 +5516,6 @@ mod tests {
         StreamTransport::Input(LocalEndpoint {
             node: node.to_string(),
             id: id.to_string(),
-            network: None,
         })
     }
 
@@ -5543,7 +5527,6 @@ mod tests {
             endpoint: StreamTransport::Output(OutputEndpoint {
                 node: node.to_string(),
                 id: output.to_string(),
-                network: None,
                 latency: None,
             }),
         }
@@ -6076,7 +6059,6 @@ mod tests {
         stream.source = StreamTransport::Output(OutputEndpoint {
             node: "browser-a1b2".to_string(),
             id: "player".to_string(),
-            network: None,
             latency: None,
         });
         assert_eq!(

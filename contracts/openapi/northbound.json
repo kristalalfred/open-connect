@@ -3364,12 +3364,6 @@
                         "minLength": 1,
                         "maxLength": 63,
                         "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                      },
-                      "network": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
                       }
                     },
                     "additionalProperties": false,
@@ -3401,12 +3395,6 @@
                         "minLength": 1,
                         "maxLength": 63,
                         "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                      },
-                      "network": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
                       },
                       "latency": {
                         "type": [
@@ -4589,12 +4577,6 @@
                           "minLength": 1,
                           "maxLength": 63,
                           "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                        },
-                        "network": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
                         }
                       },
                       "additionalProperties": false,
@@ -4625,12 +4607,6 @@
                           "minLength": 1,
                           "maxLength": 63,
                           "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                        },
-                        "network": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
                         },
                         "latency": {
                           "type": [
@@ -7692,12 +7668,6 @@
                             "minLength": 1,
                             "maxLength": 63,
                             "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                          },
-                          "network": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
                           }
                         },
                         "required": [
@@ -7727,12 +7697,6 @@
                             "minLength": 1,
                             "maxLength": 63,
                             "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                          },
-                          "network": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
                           },
                           "latency": {
                             "type": [
@@ -9079,12 +9043,6 @@
                               "minLength": 1,
                               "maxLength": 63,
                               "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                            },
-                            "network": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
                             }
                           },
                           "required": [
@@ -9114,12 +9072,6 @@
                               "minLength": 1,
                               "maxLength": 63,
                               "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                            },
-                            "network": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
                             },
                             "latency": {
                               "type": [
@@ -10367,12 +10319,6 @@
                               "minLength": 1,
                               "maxLength": 63,
                               "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                            },
-                            "network": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
                             }
                           },
                           "required": [
@@ -10402,12 +10348,6 @@
                               "minLength": 1,
                               "maxLength": 63,
                               "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                            },
-                            "network": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
                             },
                             "latency": {
                               "type": [
@@ -11754,12 +11694,6 @@
                                 "minLength": 1,
                                 "maxLength": 63,
                                 "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                              },
-                              "network": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
                               }
                             },
                             "required": [
@@ -11789,12 +11723,6 @@
                                 "minLength": 1,
                                 "maxLength": 63,
                                 "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                              },
-                              "network": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
                               },
                               "latency": {
                                 "type": [
@@ -13061,12 +12989,6 @@
                               "minLength": 1,
                               "maxLength": 63,
                               "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                            },
-                            "network": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
                             }
                           },
                           "additionalProperties": false,
@@ -13098,12 +13020,6 @@
                               "minLength": 1,
                               "maxLength": 63,
                               "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                            },
-                            "network": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
                             },
                             "latency": {
                               "type": [
@@ -14286,12 +14202,6 @@
                                 "minLength": 1,
                                 "maxLength": 63,
                                 "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                              },
-                              "network": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
                               }
                             },
                             "additionalProperties": false,
@@ -14322,12 +14232,6 @@
                                 "minLength": 1,
                                 "maxLength": 63,
                                 "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                              },
-                              "network": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
                               },
                               "latency": {
                                 "type": [
@@ -15492,12 +15396,6 @@
                                   "minLength": 1,
                                   "maxLength": 63,
                                   "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                                },
-                                "network": {
-                                  "type": [
-                                    "string",
-                                    "null"
-                                  ]
                                 }
                               },
                               "required": [
@@ -15527,12 +15425,6 @@
                                   "minLength": 1,
                                   "maxLength": 63,
                                   "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                                },
-                                "network": {
-                                  "type": [
-                                    "string",
-                                    "null"
-                                  ]
                                 },
                                 "latency": {
                                   "type": [
@@ -16879,12 +16771,6 @@
                                     "minLength": 1,
                                     "maxLength": 63,
                                     "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                                  },
-                                  "network": {
-                                    "type": [
-                                      "string",
-                                      "null"
-                                    ]
                                   }
                                 },
                                 "required": [
@@ -16914,12 +16800,6 @@
                                     "minLength": 1,
                                     "maxLength": 63,
                                     "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                                  },
-                                  "network": {
-                                    "type": [
-                                      "string",
-                                      "null"
-                                    ]
                                   },
                                   "latency": {
                                     "type": [
@@ -18185,12 +18065,6 @@
                                     "minLength": 1,
                                     "maxLength": 63,
                                     "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                                  },
-                                  "network": {
-                                    "type": [
-                                      "string",
-                                      "null"
-                                    ]
                                   }
                                 },
                                 "required": [
@@ -18220,12 +18094,6 @@
                                     "minLength": 1,
                                     "maxLength": 63,
                                     "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                                  },
-                                  "network": {
-                                    "type": [
-                                      "string",
-                                      "null"
-                                    ]
                                   },
                                   "latency": {
                                     "type": [
@@ -19572,12 +19440,6 @@
                                       "minLength": 1,
                                       "maxLength": 63,
                                       "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                                    },
-                                    "network": {
-                                      "type": [
-                                        "string",
-                                        "null"
-                                      ]
                                     }
                                   },
                                   "required": [
@@ -19607,12 +19469,6 @@
                                       "minLength": 1,
                                       "maxLength": 63,
                                       "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
-                                    },
-                                    "network": {
-                                      "type": [
-                                        "string",
-                                        "null"
-                                      ]
                                     },
                                     "latency": {
                                       "type": [
