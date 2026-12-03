@@ -104,6 +104,51 @@ pub struct StreamDestinationStatus {
     pub endpoint: Option<EndpointAddr>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StreamMetrics {
+    pub sockets: Vec<SocketMetrics>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SocketMetrics {
+    #[schemars(
+        length(min = 1, max = 63),
+        regex(pattern = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    )]
+    pub node: String,
+    pub hop: String,
+    pub role: crate::HopRole,
+    pub end: SocketEnd,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(
+        length(min = 1, max = 63),
+        regex(pattern = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    )]
+    pub destination: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 2))]
+    pub path: Option<u8>,
+    pub kind: crate::SocketKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<crate::LinkCondition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<crate::ResolvedAddr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<crate::LinkStats>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SocketEnd {
+    Ingress,
+    MergeIngress,
+    Egress,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StreamCondition {

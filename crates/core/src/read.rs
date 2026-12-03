@@ -178,6 +178,43 @@ pub struct EndpointAddr {
 
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct StreamMetrics {
+    pub sockets: Vec<SocketMetrics>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct SocketMetrics {
+    pub node: String,
+    pub end: Open<crate::SocketEnd>,
+    #[serde(default)]
+    pub destination: Option<String>,
+    #[serde(default)]
+    pub path: Option<u8>,
+    pub kind: Open<crate::SocketKind>,
+    #[serde(default)]
+    pub condition: Option<String>,
+    #[serde(default)]
+    pub stats: Option<LinkStats>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct LinkStats {
+    #[serde(default)]
+    pub rate_mbps: f64,
+    #[serde(default)]
+    pub packets_sent_lost: i64,
+    #[serde(default)]
+    pub packets_received_lost: i64,
+    #[serde(default)]
+    pub packets_recovered: i64,
+    #[serde(default)]
+    pub rtt_ms: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum StatusResponse {
     Starting(StartingStatus),
@@ -567,6 +604,7 @@ mod tests {
             check::<StreamSetAccepted, crate::StreamSetAccepted>(),
             check::<StreamPlan, crate::StreamPlan>(),
             check::<StreamEndpoints, crate::StreamEndpoints>(),
+            check::<StreamMetrics, crate::StreamMetrics>(),
             check::<StatusResponse, crate::StatusResponse>(),
             check::<Vec<NodeResource>, Vec<crate::NodeResource>>(),
             check::<Event, crate::webhook::Event>(),

@@ -571,6 +571,96 @@
         }
       }
     },
+    "/streams/{name}/metrics": {
+      "get": {
+        "operationId": "getStreamMetrics",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63,
+              "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Observed socket metrics of a placed stream",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamMetrics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid stream name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Stream not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stream not placed, or no controller holds the lease",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The leading controller is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The leading controller did not answer in time; it may have applied the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/stream-sets": {
       "get": {
         "operationId": "listStreamSets",
@@ -5293,6 +5383,218 @@
         "required": [
           "ingress",
           "destinations"
+        ]
+      },
+      "StreamMetrics": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "StreamMetrics",
+        "type": "object",
+        "properties": {
+          "sockets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "node": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+                },
+                "hop": {
+                  "type": "string"
+                },
+                "role": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "sender",
+                        "bridge",
+                        "receiver"
+                      ]
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "end": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "ingress",
+                        "merge_ingress",
+                        "egress"
+                      ]
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "branch": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "destination": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+                },
+                "path": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint8",
+                  "minimum": 1,
+                  "maximum": 2
+                },
+                "kind": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "srt",
+                        "whip",
+                        "whep",
+                        "rist",
+                        "rtp",
+                        "webrtc",
+                        "input",
+                        "output"
+                      ]
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "condition": {
+                  "anyOf": [
+                    {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "idle",
+                        "connecting",
+                        "connected",
+                        "flowing",
+                        "stalled",
+                        "unreachable",
+                        "lost",
+                        null
+                      ]
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "resolved": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "host": {
+                      "type": "string"
+                    },
+                    "port": {
+                      "type": "integer",
+                      "format": "uint16",
+                      "minimum": 0,
+                      "maximum": 65535
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "port"
+                  ]
+                },
+                "stats": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "connections": {
+                      "type": "integer",
+                      "format": "uint",
+                      "minimum": 0,
+                      "default": 0
+                    },
+                    "rate_mbps": {
+                      "type": "number",
+                      "format": "double",
+                      "default": 0.0
+                    },
+                    "packets_sent_lost": {
+                      "type": "integer",
+                      "format": "int64",
+                      "default": 0
+                    },
+                    "packets_retransmitted": {
+                      "type": "integer",
+                      "format": "int64",
+                      "default": 0
+                    },
+                    "packets_received_lost": {
+                      "type": "integer",
+                      "format": "int64",
+                      "default": 0
+                    },
+                    "packets_received_retransmitted": {
+                      "type": "integer",
+                      "format": "int64",
+                      "default": 0
+                    },
+                    "packets_recovered": {
+                      "type": "integer",
+                      "format": "int64",
+                      "default": 0
+                    },
+                    "rtt_ms": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "format": "double"
+                    }
+                  },
+                  "required": [
+                    "connections",
+                    "rate_mbps",
+                    "packets_sent_lost",
+                    "packets_retransmitted",
+                    "packets_received_lost",
+                    "packets_received_retransmitted",
+                    "packets_recovered"
+                  ]
+                }
+              },
+              "required": [
+                "node",
+                "hop",
+                "role",
+                "end",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "sockets"
         ]
       },
       "StreamPlan": {

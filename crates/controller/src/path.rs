@@ -1375,6 +1375,14 @@ fn second_path_branch_id(destination: &str) -> String {
     format!("{destination}{SECOND_PATH_SUFFIX}")
 }
 
+#[must_use]
+pub fn branch_path(branch_id: &str) -> (&str, u8) {
+    match branch_id.strip_suffix(SECOND_PATH_SUFFIX) {
+        Some(destination) => (destination, 2),
+        None => (branch_id, 1),
+    }
+}
+
 fn carries_destination(branch_id: &str, destination: &str) -> bool {
     branch_id
         .strip_prefix(destination)

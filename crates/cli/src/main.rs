@@ -114,6 +114,11 @@ enum GetResource {
         #[arg(help = "Name of the stream whose endpoints to get")]
         name: String,
     },
+    #[command(about = "Get the observed socket metrics of one stream")]
+    Metrics {
+        #[arg(help = "Name of the stream whose metrics to get")]
+        name: String,
+    },
     #[command(about = "List stream ownership sets")]
     StreamSets,
     #[command(about = "Get one stream ownership set")]
@@ -158,6 +163,7 @@ async fn main() -> Result<()> {
             GetResource::Endpoints { name } => {
                 get_endpoints(&url, token.as_ref(), &name, output).await
             }
+            GetResource::Metrics { name } => get_metrics(&url, token.as_ref(), &name, output).await,
             GetResource::StreamSets => get_stream_sets(&url, token.as_ref(), output).await,
             GetResource::StreamSet { owner } => {
                 get_stream_set(&url, token.as_ref(), &owner, output).await
@@ -934,6 +940,72 @@ async fn get_endpoints(
     render(output, &body, "stream endpoints", render_endpoints)
 }
 
+async fn get_metrics(
+    url: &str,
+    token: Option<&Token>,
+    name: &str,
+    output: OutputFormat,
+) -> Result<String> {
+    if let Err(error) = validate_resource_id(name) {
+        bail!("invalid stream name: {error}");
+    }
+    let client = reqwest::Client::new();
+    let body = get_body(
+        &client,
+        url,
+        token,
+        &format!("/streams/{name}/metrics"),
+        "stream metrics",
+    )
+    .await?;
+    render(output, &body, "stream metrics", render_metrics)
+}
+
+fn render_metrics(metrics: &read::StreamMetrics) -> String {
+    let dash = || "-".to_string();
+    let rows = metrics
+        .sockets
+        .iter()
+        .map(|socket| {
+            let stats = socket.stats.as_ref();
+            vec![
+                socket.node.clone(),
+                socket.end.to_string(),
+                socket.destination.clone().unwrap_or_else(dash),
+                socket.path.map_or_else(dash, |path| path.to_string()),
+                socket.kind.to_string(),
+                socket
+                    .condition
+                    .as_ref()
+                    .map_or_else(dash, ToString::to_string),
+                stats.map_or_else(dash, |stats| format!("{:.2}", stats.rate_mbps)),
+                stats
+                    .and_then(|stats| stats.rtt_ms)
+                    .map_or_else(dash, |rtt| format!("{rtt:.0}")),
+                stats.map_or_else(dash, |stats| {
+                    (stats.packets_sent_lost + stats.packets_received_lost).to_string()
+                }),
+                stats.map_or_else(dash, |stats| stats.packets_recovered.to_string()),
+            ]
+        })
+        .collect();
+    table(
+        &[
+            "NODE",
+            "END",
+            "DEST",
+            "PATH",
+            "KIND",
+            "CONDITION",
+            "MBPS",
+            "RTT_MS",
+            "LOST",
+            "RECOVERED",
+        ],
+        rows,
+    )
+}
+
 async fn get_stream_sets(url: &str, token: Option<&Token>, output: OutputFormat) -> Result<String> {
     let client = reqwest::Client::new();
     let body = get_body(&client, url, token, "/stream-sets", "stream sets").await?;
@@ -1239,6 +1311,45 @@ destinations:
     }
 
     #[test]
+    fn renders_socket_metrics_with_missing_observations_as_dashes() {
+        let metrics: read::StreamMetrics = serde_json::from_value(serde_json::json!({
+            "sockets": [
+                {
+                    "node": "venue", "hop": "h1", "role": "sender", "end": "egress",
+                    "branch": "studio.2", "destination": "studio", "path": 2, "kind": "rtp",
+                    "condition": "flowing",
+                    "stats": { "connections": 1, "rate_mbps": 6.25, "packets_sent_lost": 3,
+                        "packets_retransmitted": 0, "packets_received_lost": 0,
+                        "packets_received_retransmitted": 0, "packets_recovered": 2,
+                        "rtt_ms": 41.6 }
+                },
+                {
+                    "node": "venue", "hop": "h1", "role": "sender", "end": "ingress",
+                    "kind": "srt"
+                }
+            ]
+        }))
+        .unwrap();
+        let rendered = render_metrics(&metrics);
+        let lines: Vec<&str> = rendered.lines().collect();
+        let words = |line: &str| {
+            line.split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            words(lines[1]),
+            [
+                "venue", "egress", "studio", "2", "rtp", "flowing", "6.25", "42", "3", "2"
+            ]
+        );
+        assert_eq!(
+            words(lines[2]),
+            ["venue", "ingress", "-", "-", "srt", "-", "-", "-", "-", "-"]
+        );
+    }
+
+    #[test]
     fn parses_read_commands_and_output_formats() {
         let cases = [
             (vec!["connect", "get", "nodes"], "nodes"),
@@ -1248,6 +1359,10 @@ destinations:
             (
                 vec!["connect", "get", "endpoints", "cam1-to-studio"],
                 "endpoints",
+            ),
+            (
+                vec!["connect", "get", "metrics", "cam1-to-studio"],
+                "metrics",
             ),
             (vec!["connect", "get", "stream-sets"], "stream-sets"),
             (
@@ -1268,6 +1383,7 @@ destinations:
                 GetResource::Outputs => "outputs",
                 GetResource::Status => "status",
                 GetResource::Endpoints { .. } => "endpoints",
+                GetResource::Metrics { .. } => "metrics",
                 GetResource::StreamSets => "stream-sets",
                 GetResource::StreamSet { .. } => "stream-set",
                 GetResource::Streams | GetResource::Stream { .. } => "unexpected",

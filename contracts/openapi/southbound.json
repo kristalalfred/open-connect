@@ -1855,6 +1855,13 @@
                           "type": "integer",
                           "format": "int64",
                           "default": 0
+                        },
+                        "rtt_ms": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "format": "double"
                         }
                       },
                       "additionalProperties": false
@@ -1969,6 +1976,13 @@
                           "type": "integer",
                           "format": "int64",
                           "default": 0
+                        },
+                        "rtt_ms": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "format": "double"
                         }
                       },
                       "additionalProperties": false
@@ -2085,6 +2099,13 @@
                             "type": "integer",
                             "format": "int64",
                             "default": 0
+                          },
+                          "rtt_ms": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "format": "double"
                           }
                         },
                         "additionalProperties": false
@@ -4283,6 +4304,13 @@
                           "type": "integer",
                           "format": "int64",
                           "default": 0
+                        },
+                        "rtt_ms": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "format": "double"
                         }
                       },
                       "additionalProperties": false
@@ -4397,6 +4425,13 @@
                           "type": "integer",
                           "format": "int64",
                           "default": 0
+                        },
+                        "rtt_ms": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "format": "double"
                         }
                       },
                       "additionalProperties": false
@@ -4513,6 +4548,13 @@
                             "type": "integer",
                             "format": "int64",
                             "default": 0
+                          },
+                          "rtt_ms": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "format": "double"
                           }
                         },
                         "additionalProperties": false
@@ -5720,6 +5762,13 @@
                           "type": "integer",
                           "format": "int64",
                           "default": 0
+                        },
+                        "rtt_ms": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "format": "double"
                         }
                       },
                       "additionalProperties": false,
@@ -5846,6 +5895,13 @@
                           "type": "integer",
                           "format": "int64",
                           "default": 0
+                        },
+                        "rtt_ms": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "format": "double"
                         }
                       },
                       "additionalProperties": false,
@@ -5974,6 +6030,13 @@
                             "type": "integer",
                             "format": "int64",
                             "default": 0
+                          },
+                          "rtt_ms": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "format": "double"
                           }
                         },
                         "additionalProperties": false,

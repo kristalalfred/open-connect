@@ -665,3 +665,130 @@ fn two_streams_that_spell_one_merge_link_id_never_both_carry_its_key() {
         "the plan-time check leaves the later stream unplaced"
     );
 }
+
+#[test]
+fn metrics_name_the_destination_and_path_each_socket_carries() {
+    use connect_core::{LinkStats, SocketEnd};
+
+    let definition = stream(
+        "feed",
+        vec![
+            destination("studio", "studio-node", 2),
+            destination("preview", "preview-node", 1),
+        ],
+    );
+    let planned = plan(&definition, &dual_homed());
+    let mut reports = reported(&planned.path.hops, None);
+    let sender = reports
+        .iter_mut()
+        .find(|report| report.id == "connect-feed-sender")
+        .unwrap();
+    let second = sender
+        .egresses
+        .iter_mut()
+        .find(|egress| egress.branch_id == "studio.2")
+        .unwrap();
+    second.status.stats = Some(LinkStats {
+        rate_mbps: 6.0,
+        rtt_ms: Some(42.0),
+        ..LinkStats::default()
+    });
+    reports
+        .iter_mut()
+        .find(|report| report.id == "connect-feed-receiver-preview")
+        .unwrap()
+        .revision = "stale".into();
+    let by_hop = crate::path::reports_by_hop(&reports);
+
+    let metrics = crate::metrics::stream_metrics(&planned.path.hops, &by_hop);
+    let mut tagged: Vec<_> = metrics
+        .sockets
+        .iter()
+        .map(|socket| {
+            (
+                socket.hop.as_str(),
+                socket.end,
+                socket.destination.as_deref(),
+                socket.path,
+                socket.condition,
+            )
+        })
+        .collect();
+    tagged.sort_by_key(|(hop, end, ..)| (*hop, *end as u8));
+    let flowing = Some(LinkCondition::Flowing);
+    assert_eq!(
+        tagged,
+        [
+            (
+                "connect-feed-receiver-preview",
+                SocketEnd::Ingress,
+                Some("preview"),
+                Some(1),
+                None
+            ),
+            (
+                "connect-feed-receiver-preview",
+                SocketEnd::Egress,
+                Some("preview"),
+                Some(1),
+                None
+            ),
+            (
+                "connect-feed-receiver-studio",
+                SocketEnd::Ingress,
+                Some("studio"),
+                Some(1),
+                flowing
+            ),
+            (
+                "connect-feed-receiver-studio",
+                SocketEnd::MergeIngress,
+                Some("studio"),
+                Some(2),
+                flowing
+            ),
+            (
+                "connect-feed-receiver-studio",
+                SocketEnd::Egress,
+                Some("studio"),
+                Some(1),
+                flowing
+            ),
+            (
+                "connect-feed-sender",
+                SocketEnd::Ingress,
+                None,
+                None,
+                flowing
+            ),
+            (
+                "connect-feed-sender",
+                SocketEnd::Egress,
+                Some("preview"),
+                Some(1),
+                flowing
+            ),
+            (
+                "connect-feed-sender",
+                SocketEnd::Egress,
+                Some("studio"),
+                Some(1),
+                flowing
+            ),
+            (
+                "connect-feed-sender",
+                SocketEnd::Egress,
+                Some("studio"),
+                Some(2),
+                flowing
+            ),
+        ]
+    );
+    let second_path = metrics
+        .sockets
+        .iter()
+        .find(|socket| socket.branch.as_deref() == Some("studio.2"))
+        .unwrap();
+    assert_eq!(second_path.stats.unwrap().rtt_ms, Some(42.0));
+    assert_eq!(second_path.node, "source");
+}

@@ -6,10 +6,10 @@ use crate::{
     ApiError, DesiredHop, EndpointDescriptor, NodeAccepted, NodeHeartbeat, NodeRegistration,
     NodeResource, ObservedState, ROUTE_ENDPOINTS, ROUTE_NODE_DESIRED, ROUTE_NODE_HEARTBEAT,
     ROUTE_NODE_REGISTER, ROUTE_NODE_SIGNALLING, ROUTE_NODES, ROUTE_STATE, ROUTE_STATUS,
-    ROUTE_STREAM, ROUTE_STREAM_ENDPOINTS, ROUTE_STREAM_PLANS, ROUTE_STREAM_SET, ROUTE_STREAM_SETS,
-    ROUTE_STREAMS, SignallingExchange, SignallingReply, StatusResponse, StreamAccepted,
-    StreamDefinition, StreamEndpoints, StreamPlan, StreamResource, StreamSetAccepted,
-    StreamSetApply, StreamSetResource, webhook,
+    ROUTE_STREAM, ROUTE_STREAM_ENDPOINTS, ROUTE_STREAM_METRICS, ROUTE_STREAM_PLANS,
+    ROUTE_STREAM_SET, ROUTE_STREAM_SETS, ROUTE_STREAMS, SignallingExchange, SignallingReply,
+    StatusResponse, StreamAccepted, StreamDefinition, StreamEndpoints, StreamMetrics, StreamPlan,
+    StreamResource, StreamSetAccepted, StreamSetApply, StreamSetResource, webhook,
 };
 
 pub struct ContractArtifact {
@@ -54,7 +54,7 @@ fn payload<T: JsonSchema>(path: &'static str, reader: Reader) -> Payload {
     }
 }
 
-fn payloads() -> [Payload; 16] {
+fn payloads() -> [Payload; 17] {
     use Reader::{Adapter, Client, Controller};
     [
         payload::<ApiError>("contracts/json-schema/api-error.json", Client),
@@ -62,6 +62,7 @@ fn payloads() -> [Payload; 16] {
         payload::<StreamAccepted>("contracts/json-schema/stream-accepted.json", Client),
         payload::<StreamDefinition>("contracts/json-schema/stream-definition.json", Controller),
         payload::<StreamEndpoints>("contracts/json-schema/stream-endpoints.json", Client),
+        payload::<StreamMetrics>("contracts/json-schema/stream-metrics.json", Client),
         payload::<StreamPlan>("contracts/json-schema/stream-plan.json", Client),
         payload::<StreamResource>("contracts/json-schema/stream-resource.json", Client),
         payload::<StreamSetAccepted>("contracts/json-schema/stream-set-accepted.json", Client),
@@ -346,6 +347,21 @@ pub fn northbound_openapi() -> Value {
                     }
                 }
             },
+            ROUTE_STREAM_METRICS: {
+                "get": {
+                    "operationId": "getStreamMetrics",
+                    "parameters": [path_parameter("name")],
+                    "responses": {
+                        "200": response("Observed socket metrics of a placed stream", Some(schema_ref("StreamMetrics"))),
+                        "400": error_response("Invalid stream name"),
+                        "401": error_response("Authentication failed"),
+                        "404": error_response("Stream not found"),
+                        "503": error_response("Stream not placed, or no controller holds the lease"),
+                        "502": error_response("The leading controller is unreachable"),
+                        "504": error_response("The leading controller did not answer in time; it may have applied the request")
+                    }
+                }
+            },
             ROUTE_STREAM_SETS: {
                 "get": {
                     "operationId": "listStreamSets",
@@ -438,6 +454,7 @@ pub fn northbound_openapi() -> Value {
             ("StreamAccepted", schema::<StreamAccepted>(Client)),
             ("StreamDefinition", schema::<StreamDefinition>(Controller)),
             ("StreamEndpoints", schema::<StreamEndpoints>(Client)),
+            ("StreamMetrics", schema::<StreamMetrics>(Client)),
             ("StreamPlan", schema::<StreamPlan>(Client)),
             ("StreamResource", schema::<StreamResource>(Client)),
             ("StreamList", schema::<Vec<StreamResource>>(Client)),
@@ -803,7 +820,8 @@ mod tests {
                 "/stream-sets/{owner}",
                 "/streams",
                 "/streams/{name}",
-                "/streams/{name}/endpoints"
+                "/streams/{name}/endpoints",
+                "/streams/{name}/metrics"
             ]
         );
 

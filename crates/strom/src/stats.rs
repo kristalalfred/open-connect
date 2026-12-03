@@ -22,6 +22,7 @@ pub struct ElementStats {
     pub packets_retransmitted: i64,
     pub packets_received_lost: i64,
     pub packets_received_retransmitted: i64,
+    pub rtt_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -78,6 +79,7 @@ impl From<&ElementStats> for connect_core::LinkStats {
             packets_received_lost: stats.packets_received_lost,
             packets_received_retransmitted: stats.packets_received_retransmitted,
             packets_recovered: 0,
+            rtt_ms: stats.rtt_ms,
         }
     }
 }
@@ -113,6 +115,7 @@ pub fn parse_flow_stats(value: &Value) -> FlowStats {
         let mut packets_received_lost = 0;
         let mut packets_received_retransmitted = 0;
         let mut handshaken = false;
+        let mut rtt_ms: Option<f64> = None;
         if let Some(callers) = connection.get("callers").and_then(Value::as_array) {
             connections = callers.len();
             handshaken = callers.iter().any(|caller| {
@@ -129,6 +132,9 @@ pub fn parse_flow_stats(value: &Value) -> FlowStats {
                 rate_mbps += rate_field(caller, rate_keys);
                 bytes_received += field_i64(caller, "bytes_received");
                 bytes_sent += field_i64(caller, "bytes_sent");
+                if let Some(rtt) = caller.get("rtt_ms").and_then(Value::as_f64) {
+                    rtt_ms = Some(rtt_ms.map_or(rtt, |worst| worst.max(rtt)));
+                }
             }
         }
 
@@ -144,6 +150,7 @@ pub fn parse_flow_stats(value: &Value) -> FlowStats {
             packets_retransmitted,
             packets_received_lost,
             packets_received_retransmitted,
+            rtt_ms,
         });
     }
 
@@ -504,6 +511,8 @@ mod tests {
         }));
         let ingress = stats.ingress().unwrap();
         assert!(ingress.handshaken && !ingress.connected);
+        assert_eq!(ingress.rtt_ms, Some(100.0));
         assert!(!stats.egress().unwrap().handshaken);
+        assert_eq!(stats.egress().unwrap().rtt_ms, None);
     }
 }

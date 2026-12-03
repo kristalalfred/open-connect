@@ -34,6 +34,7 @@ struct Statistics {
     negotiated_latency_ms: Option<u64>,
     packets_sent_lost: u64,
     packets_retransmitted: u64,
+    rtt_ms: Option<f64>,
 }
 
 impl Statistics {
@@ -63,6 +64,7 @@ impl Statistics {
             negotiated_latency_ms: None,
             packets_sent_lost: 0,
             packets_retransmitted: 0,
+            rtt_ms: None,
         }
     }
 }
@@ -227,6 +229,8 @@ impl SocketTask {
                                             );
                                             stats.packets_sent_lost = sample.tx_dropped_data;
                                             stats.packets_retransmitted = sample.tx_retransmit_data;
+                                            stats.rtt_ms =
+                                                Some(sample.tx_average_rtt.as_secs_f64() * 1_000.0);
                                             last_library_drops = sample.tx_dropped_data;
                                             if sample.tx_buffered_data > 0
                                                 && last_wire_progress.elapsed()
@@ -322,6 +326,7 @@ impl SocketTask {
                 packets_sent_lost: i64::try_from(stats.packets_sent_lost).unwrap_or(i64::MAX),
                 packets_retransmitted: i64::try_from(stats.packets_retransmitted)
                     .unwrap_or(i64::MAX),
+                rtt_ms: stats.rtt_ms,
                 ..LinkStats::default()
             }),
         }

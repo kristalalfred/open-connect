@@ -251,6 +251,27 @@ hops report.
 SRT endpoint also carries `host` and `port`. A WHIP or WHEP endpoint's `url` is
 its signalling URL. An input or output end has a null endpoint.
 
+## Metrics
+
+`GET /streams/{name}/metrics` returns `sockets`, one entry per socket of each
+placed hop, with what its node last reported for the current hop revision. It
+answers `503` while the stream is not placed.
+
+| Field | Meaning |
+|---|---|
+| `node`, `hop`, `role` | The hop that owns the socket. |
+| `end` | `ingress`, `merge_ingress` or `egress`. |
+| `branch` | Egresses only. The branch id. |
+| `destination`, `path` | The destination and path (1 or 2) the socket carries. Absent on an ingress shared by several destinations. |
+| `kind` | `srt`, `rtp`, `rist`, `whip`, `whep`, `webrtc`, `input` or `output`. |
+| `condition` | The reported link condition. |
+| `resolved` | The reported address. |
+| `stats` | `connections`, `rate_mbps`, packet counters, `packets_recovered` and `rtt_ms`. |
+
+Observed fields are absent until the node reports the current hop. `rtt_ms` is
+present only for SRT sockets whose runtime measures it: native SRT egresses and
+Strom SRT elements.
+
 ## Nodes
 
 `GET /nodes` returns one resource per node. `node` is the node as the controller
@@ -287,7 +308,7 @@ registration declares.
 `connect_core::PROTOCOL_VERSION`:
 
 ```json
-{ "protocol_version": 16, "node": { "id": "strom-node-1", "...": "..." } }
+{ "protocol_version": 17, "node": { "id": "strom-node-1", "...": "..." } }
 ```
 
 The controller accepts only the version it speaks. Any other value, including an

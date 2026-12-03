@@ -4,6 +4,7 @@ mod desired;
 mod hop_id_tests;
 mod keys;
 mod leadership;
+mod metrics;
 #[cfg(test)]
 mod outside_peer_tests;
 mod path;
@@ -58,13 +59,14 @@ use connect_core::{
     NodeAccepted, NodeHeartbeat, NodeRegistration, NodeResource, NodeStatus, ObservedState,
     PROTOCOL_VERSION, PathStatus, PlanStatus, ROUTE_ENDPOINTS, ROUTE_NODE_DESIRED,
     ROUTE_NODE_HEARTBEAT, ROUTE_NODE_REGISTER, ROUTE_NODES, ROUTE_STATE, ROUTE_STATUS,
-    ROUTE_STREAM, ROUTE_STREAM_ENDPOINTS, ROUTE_STREAM_PLANS, ROUTE_STREAM_SET, ROUTE_STREAM_SETS,
-    ROUTE_STREAMS, ReconcileReport, ReconcileStatus, RunningStatus, StartingState, StartingStatus,
-    StatusResponse, StreamAccepted, StreamCondition, StreamConditionReason, StreamConditionStatus,
-    StreamConditionType, StreamDefinition, StreamDestinationStatus, StreamEndpoints, StreamPlan,
-    StreamResource, StreamSetAccepted, StreamSetAction, StreamSetApply, StreamSetMemberResult,
-    StreamSetResource, StreamStatus, ValidationIssue, protocol_compatible, resource_id_issue,
-    validate_local_io, validate_node, validate_observation, validate_resource_id, validate_stream,
+    ROUTE_STREAM, ROUTE_STREAM_ENDPOINTS, ROUTE_STREAM_METRICS, ROUTE_STREAM_PLANS,
+    ROUTE_STREAM_SET, ROUTE_STREAM_SETS, ROUTE_STREAMS, ReconcileReport, ReconcileStatus,
+    RunningStatus, StartingState, StartingStatus, StatusResponse, StreamAccepted, StreamCondition,
+    StreamConditionReason, StreamConditionStatus, StreamConditionType, StreamDefinition,
+    StreamDestinationStatus, StreamEndpoints, StreamPlan, StreamResource, StreamSetAccepted,
+    StreamSetAction, StreamSetApply, StreamSetMemberResult, StreamSetResource, StreamStatus,
+    ValidationIssue, protocol_compatible, resource_id_issue, validate_local_io, validate_node,
+    validate_observation, validate_resource_id, validate_stream,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -1095,6 +1097,7 @@ fn router(state: AppState, north: Guard, south: NodeGuard) -> Router {
         .route(ROUTE_STREAMS, get(list_streams).post(submit_stream))
         .route(ROUTE_STREAM, get(get_stream).delete(delete_stream))
         .route(ROUTE_STREAM_ENDPOINTS, get(get_endpoints))
+        .route(ROUTE_STREAM_METRICS, get(get_stream_metrics))
         .route(ROUTE_STREAM_PLANS, post(plan_stream))
         .route(ROUTE_STREAM_SETS, get(list_stream_sets))
         .route(ROUTE_STREAM_SET, get(get_stream_set).put(put_stream_set))
@@ -1955,6 +1958,43 @@ async fn delete_stream(
     drop(streams);
     tracing::info!(%name, "stream deleted");
     StatusCode::NO_CONTENT.into_response()
+}
+
+async fn get_stream_metrics(State(state): State<AppState>, Path(name): Path<String>) -> Response {
+    if let Err(reason) = validate_resource_id(&name) {
+        return invalid_request(
+            "stream name is invalid",
+            vec![resource_id_issue("name", "stream name", reason)],
+        );
+    }
+    let view = state.view.read().await;
+    if let Some(hops) = view.hops.get(&name) {
+        let nodes = state.nodes.read().await;
+        let reports = reports_by_hop(nodes.values().flat_map(|r| &r.hop_status));
+        (
+            StatusCode::OK,
+            Json(metrics::stream_metrics(hops, &reports)),
+        )
+            .into_response()
+    } else if view.streams.iter().any(|s| s.name == name) {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(ApiError::new(
+                ApiErrorCode::StreamNotReady,
+                format!("stream {name} is not placed"),
+            )),
+        )
+            .into_response()
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            Json(ApiError::new(
+                ApiErrorCode::StreamNotFound,
+                "stream not found",
+            )),
+        )
+            .into_response()
+    }
 }
 
 async fn get_endpoints(State(state): State<AppState>, Path(name): Path<String>) -> Response {
@@ -4069,6 +4109,8 @@ mod tests {
 
         let (status, _) = send(&app, "GET", "/streams/nope/endpoints", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = send(&app, "GET", "/streams/basic/metrics", None).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]
@@ -4155,7 +4197,7 @@ mod tests {
             ],
         }];
 
-        let app = dashboard_router(state);
+        let app = dashboard_router(state.clone());
         let (status, body) = send(&app, "GET", "/view", None).await;
         assert_eq!(status, StatusCode::OK);
 
@@ -4190,6 +4232,29 @@ mod tests {
             receiver.get("state").is_none(),
             "unreported hop carries no observed fields"
         );
+
+        let api = open_router(state);
+        let (status, body) = send(&api, "GET", "/streams/basic/metrics", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let sockets = body["sockets"].as_array().unwrap();
+        let studio = sockets
+            .iter()
+            .find(|socket| socket["end"] == "egress" && socket["branch"] == "studio")
+            .unwrap();
+        assert_eq!(studio["node"], "strom-node-1");
+        assert_eq!(studio["destination"], "studio");
+        assert_eq!(studio["path"], 1);
+        assert_eq!(studio["kind"], "srt");
+        assert_eq!(studio["condition"], "connecting");
+        assert_eq!(studio["resolved"]["port"], 7555);
+        let unreported = sockets
+            .iter()
+            .find(|socket| socket["node"] == "strom-node-2")
+            .unwrap();
+        assert!(unreported.get("condition").is_none());
+        assert!(unreported.get("stats").is_none());
+        let (status, _) = send(&api, "GET", "/streams/nope/metrics", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
@@ -4431,7 +4496,7 @@ mod tests {
         }
     }
 
-    pub(super) const NORTH_ROUTES: [(&str, &str); 10] = [
+    pub(super) const NORTH_ROUTES: [(&str, &str); 11] = [
         ("GET", "/status"),
         ("GET", "/streams"),
         ("POST", "/streams"),
@@ -4439,6 +4504,7 @@ mod tests {
         ("GET", "/streams/basic"),
         ("DELETE", "/streams/basic"),
         ("GET", "/streams/basic/endpoints"),
+        ("GET", "/streams/basic/metrics"),
         ("GET", "/stream-sets"),
         ("GET", "/stream-sets/studio-a"),
         ("PUT", "/stream-sets/studio-a"),
@@ -5982,6 +6048,7 @@ mod tests {
             ("GET", "/streams/basic"),
             ("DELETE", "/streams/basic"),
             ("GET", "/streams/basic/endpoints"),
+            ("GET", "/streams/basic/metrics"),
             ("POST", "/stream-plans"),
             ("GET", "/stream-sets"),
             ("PUT", "/stream-sets/production"),

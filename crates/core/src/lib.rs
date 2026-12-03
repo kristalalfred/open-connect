@@ -26,10 +26,11 @@ pub use delivery::{
 
 pub use api::{
     AcceptedState, ApiError, ApiErrorCode, Health, NodeAccepted, NodeResource, PlanStatus,
-    RunningStatus, SiteState, StartingState, StartingStatus, StatusResponse, StreamAccepted,
-    StreamCondition, StreamConditionReason, StreamConditionStatus, StreamConditionType,
-    StreamDestinationStatus, StreamPlan, StreamResource, StreamSetAccepted, StreamSetAction,
-    StreamSetApply, StreamSetMemberResult, StreamSetResource, StreamStatus,
+    RunningStatus, SiteState, SocketEnd, SocketMetrics, StartingState, StartingStatus,
+    StatusResponse, StreamAccepted, StreamCondition, StreamConditionReason, StreamConditionStatus,
+    StreamConditionType, StreamDestinationStatus, StreamMetrics, StreamPlan, StreamResource,
+    StreamSetAccepted, StreamSetAction, StreamSetApply, StreamSetMemberResult, StreamSetResource,
+    StreamStatus,
 };
 pub use media::{
     AudioCodec, AudioConstraint, AudioFormat, ChromaSubsampling, Container, FormatConstraint,
@@ -54,12 +55,13 @@ pub const ROUTE_STATE: &str = "/state";
 pub const ROUTE_STATUS: &str = "/status";
 pub const ROUTE_STREAM: &str = "/streams/{name}";
 pub const ROUTE_STREAM_ENDPOINTS: &str = "/streams/{name}/endpoints";
+pub const ROUTE_STREAM_METRICS: &str = "/streams/{name}/metrics";
 pub const ROUTE_STREAM_PLANS: &str = "/stream-plans";
 pub const ROUTE_STREAM_SET: &str = "/stream-sets/{owner}";
 pub const ROUTE_STREAM_SETS: &str = "/stream-sets";
 pub const ROUTE_STREAMS: &str = "/streams";
 
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 
 #[must_use]
 pub fn protocol_compatible(version: u32) -> bool {
@@ -847,6 +849,37 @@ impl SocketSpec {
             Self::Local(socket) => socket.end.name(),
         }
     }
+}
+
+impl SocketSpec {
+    #[must_use]
+    pub fn kind(&self) -> SocketKind {
+        match self {
+            Self::Srt(_) => SocketKind::Srt,
+            Self::Whip(_) => SocketKind::Whip,
+            Self::Whep(_) => SocketKind::Whep,
+            Self::Rist(_) => SocketKind::Rist,
+            Self::Rtp(_) => SocketKind::Rtp,
+            Self::Webrtc(_) => SocketKind::Webrtc,
+            Self::Local(socket) => match socket.end {
+                LocalEnd::Input => SocketKind::Input,
+                LocalEnd::Output => SocketKind::Output,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SocketKind {
+    Srt,
+    Whip,
+    Whep,
+    Rist,
+    Rtp,
+    Webrtc,
+    Input,
+    Output,
 }
 
 impl std::fmt::Display for SocketSpec {
@@ -1775,6 +1808,8 @@ pub struct LinkStats {
     pub packets_received_retransmitted: i64,
     #[serde(default)]
     pub packets_recovered: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rtt_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
