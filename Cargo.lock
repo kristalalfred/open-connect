@@ -2630,7 +2630,7 @@ dependencies = [
 [[package]]
 name = "srt-protocol"
 version = "0.4.4"
-source = "git+https://github.com/KristalAlfred/srt-rs?rev=b4837591a6fac339e06be62c52093f0186a3a2fe#b4837591a6fac339e06be62c52093f0186a3a2fe"
+source = "git+https://github.com/KristalAlfred/srt-rs?rev=a9b856b8d9736d521bd104eb878267fd7eaab6c0#a9b856b8d9736d521bd104eb878267fd7eaab6c0"
 dependencies = [
  "aes",
  "array-init",

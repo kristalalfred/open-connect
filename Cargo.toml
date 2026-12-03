@@ -67,4 +67,4 @@ codegen-units = 4
 strip = "symbols"
 
 [patch.crates-io]
-srt-protocol = { git = "https://github.com/KristalAlfred/srt-rs", rev = "b4837591a6fac339e06be62c52093f0186a3a2fe" }
+srt-protocol = { git = "https://github.com/KristalAlfred/srt-rs", rev = "a9b856b8d9736d521bd104eb878267fd7eaab6c0" }
